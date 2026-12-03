@@ -1,0 +1,134 @@
+0000bc60: pacibsp                                                
+0000bc64: sub       sp, sp, #0x80                                
+0000bc68: stp       x26, x25, [sp, #0x30]                        
+0000bc6c: stp       x24, x23, [sp, #0x40]                        
+0000bc70: stp       x22, x21, [sp, #0x50]                        
+0000bc74: stp       x20, x19, [sp, #0x60]                        
+0000bc78: stp       x29, x30, [sp, #0x70]                        
+0000bc7c: add       x29, sp, #0x70                               
+0000bc80: mov       x19, x1                                      
+0000bc84: mov       x23, x0                                      
+0000bc88: bl        #0xb45c                                       // FUN_0000b45c
+0000bc8c: adrp      x21, #0x1c000                                
+0000bc90: ldr       x8, [x21, #0x350]                            
+0000bc94: adrp      x26, #0x1c000                                
+0000bc98: ldr       x9, [x26, #0x3e8]                            
+0000bc9c: cmp       x8, #0                                       
+0000bca0: ccmp      x9, #0, #4, ne                               
+0000bca4: b.ne      #0xbcb0                                      
+0000bca8: mov       x23, #0                                      
+0000bcac: b         #0xbe48                                      
+0000bcb0: adrp      x0, #0x1c000                                 
+0000bcb4: add       x0, x0, #0xe38                               
+0000bcb8: bl        #0xf988                                      
+0000bcbc: ldr       x0, [x26, #0x3e8]                            
+0000bcc0: str       x19, [sp, #0x28]                             
+0000bcc4: add       x1, sp, #0x28                                
+0000bcc8: bl        #0xc474                                       // FUN_0000c474
+0000bccc: cbz       x0, #0xbcec                                  
+0000bcd0: ldr       x0, [x0, #0x18]                              
+0000bcd4: bl        #0xf908                                      
+0000bcd8: mov       x23, x0                                      
+0000bcdc: adrp      x0, #0x1c000                                 
+0000bce0: add       x0, x0, #0xe38                               
+0000bce4: bl        #0xf998                                      
+0000bce8: b         #0xbe48                                      
+0000bcec: ldr       x0, [x21, #0x350]                            
+0000bcf0: adrp      x2, #0x19000                                 
+0000bcf4: add       x2, x2, #0x590                               
+0000bcf8: bl        #0xfcd8                                       // objc_msgSend$newFunctionWithName_
+0000bcfc: mov       x20, x0                                      
+0000bd00: ldr       x0, [x21, #0x350]                            
+0000bd04: adrp      x2, #0x19000                                 
+0000bd08: add       x2, x2, #0x5b0                               
+0000bd0c: bl        #0xfcd8                                       // objc_msgSend$newFunctionWithName_
+0000bd10: mov       x21, x0                                      
+0000bd14: adrp      x8, #0x1c000                                 
+0000bd18: ldr       x0, [x8, #0x1e8]                             
+0000bd1c: bl        #0xf8e8                                      
+0000bd20: mov       x22, x0                                      
+0000bd24: mov       x2, x20                                      
+0000bd28: bl        #0xffd8                                       // objc_msgSend$setVertexFunction_
+0000bd2c: mov       x0, x22                                      
+0000bd30: mov       x2, x21                                      
+0000bd34: bl        #0xfed8                                       // objc_msgSend$setFragmentFunction_
+0000bd38: mov       x0, x22                                      
+0000bd3c: bl        #0xfb18                                       // objc_msgSend$colorAttachments
+0000bd40: mov       x29, x29                                     
+0000bd44: bl        #0xf938                                      
+0000bd48: mov       x24, x0                                      
+0000bd4c: mov       x2, #0                                       
+0000bd50: bl        #0xfd78                                       // objc_msgSend$objectAtIndexedSubscript_
+0000bd54: mov       x29, x29                                     
+0000bd58: bl        #0xf938                                      
+0000bd5c: mov       x25, x0                                      
+0000bd60: mov       x2, x19                                      
+0000bd64: bl        #0xff38                                       // objc_msgSend$setPixelFormat_
+0000bd68: mov       x0, x25                                      
+0000bd6c: bl        #0xf8f8                                      
+0000bd70: mov       x0, x24                                      
+0000bd74: bl        #0xf8f8                                      
+0000bd78: str       xzr, [sp, #0x18]                             
+0000bd7c: add       x3, sp, #0x18                                
+0000bd80: mov       x0, x23                                      
+0000bd84: mov       x2, x22                                      
+0000bd88: bl        #0xfd18                                       // objc_msgSend$newRenderPipelineStateWithDescriptor_error_
+0000bd8c: mov       x23, x0                                      
+0000bd90: ldr       x0, [sp, #0x18]                              
+0000bd94: bl        #0xf908                                      
+0000bd98: mov       x24, x0                                      
+0000bd9c: cbz       x23, #0xbde8                                 
+0000bda0: ldr       x0, [x26, #0x3e8]                            
+0000bda4: str       x19, [sp, #0x10]                             
+0000bda8: add       x8, sp, #0x10                                
+0000bdac: str       x8, [sp, #0x28]                              
+0000bdb0: adrp      x2, #0x10000                                 
+0000bdb4: add       x2, x2, #0x1d0                               
+0000bdb8: add       x1, sp, #0x10                                
+0000bdbc: add       x3, sp, #0x28                                
+0000bdc0: add       x4, sp, #0x20                                
+0000bdc4: bl        #0xc528                                       // FUN_0000c528
+0000bdc8: add       x0, x0, #0x18                                
+0000bdcc: mov       x1, x23                                      
+0000bdd0: bl        #0xf948                                      
+0000bdd4: str       x19, [sp]                                    
+0000bdd8: adrp      x0, #0x16000                                 
+0000bddc: add       x0, x0, #0x4d0                               
+0000bde0: bl        #0x8748                                       // FUN_00008748
+0000bde4: b         #0xbe1c                                      
+0000bde8: mov       x0, x24                                      
+0000bdec: bl        #0xfc98                                       // objc_msgSend$localizedDescription
+0000bdf0: mov       x29, x29                                     
+0000bdf4: bl        #0xf938                                      
+0000bdf8: bl        #0xf918                                      
+0000bdfc: mov       x25, x0                                      
+0000be00: bl        #0xfa78                                       // objc_msgSend$UTF8String
+0000be04: stp       x19, x0, [sp]                                
+0000be08: adrp      x0, #0x16000                                 
+0000be0c: add       x0, x0, #0x4ee                               
+0000be10: bl        #0x8748                                       // FUN_00008748
+0000be14: mov       x0, x25                                      
+0000be18: bl        #0xf8f8                                      
+0000be1c: adrp      x0, #0x1c000                                 
+0000be20: add       x0, x0, #0xe38                               
+0000be24: bl        #0xf998                                      
+0000be28: mov       x0, x24                                      
+0000be2c: bl        #0xf8f8                                      
+0000be30: mov       x0, x22                                      
+0000be34: bl        #0xf8f8                                      
+0000be38: mov       x0, x21                                      
+0000be3c: bl        #0xf8f8                                      
+0000be40: mov       x0, x20                                      
+0000be44: bl        #0xf8f8                                      
+0000be48: mov       x0, x23                                      
+0000be4c: ldp       x29, x30, [sp, #0x70]                        
+0000be50: ldp       x20, x19, [sp, #0x60]                        
+0000be54: ldp       x22, x21, [sp, #0x50]                        
+0000be58: ldp       x24, x23, [sp, #0x40]                        
+0000be5c: ldp       x26, x25, [sp, #0x30]                        
+0000be60: add       sp, sp, #0x80                                
+0000be64: autibsp                                                
+0000be68: eor       x16, x30, x30, lsl #1                        
+0000be6c: tbz       x16, #0x3e, #0xbe74                          
+0000be70: brk       #0xc471                                      
+0000be74: b         #0xf8b8                                      

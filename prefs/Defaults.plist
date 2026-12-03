@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Clock.CustomColor.Enabled</key>
+	<false/>
+	<key>Clock.Enabled</key>
+	<false/>
+	<key>Clock.HideNotificationCenterVisuals</key>
+	<true/>
+	<key>Clock.Rainbow.Enabled</key>
+	<false/>
+	<key>Clock.VariableFont.Height</key>
+	<real>300.0</real>
+	<key>Clock.VariableFont.SizeScale</key>
+	<real>1.25</real>
+	<key>Clock.VariableFont.Softness</key>
+	<real>0.0</real>
+	<key>Clock.VariableFont.Weight</key>
+	<real>750.0</real>
+	<key>Clock.VariableFont.Width</key>
+	<real>100.0</real>
+</dict>
+</plist>

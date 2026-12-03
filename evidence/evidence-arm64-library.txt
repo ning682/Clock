@@ -1,0 +1,75 @@
+0000b3b8: sub       sp, sp, #0x40                                
+0000b3bc: stp       x22, x21, [sp, #0x10]                        
+0000b3c0: stp       x20, x19, [sp, #0x20]                        
+0000b3c4: stp       x29, x30, [sp, #0x30]                        
+0000b3c8: add       x29, sp, #0x30                               
+0000b3cc: mov       x20, x0                                      
+0000b3d0: adrp      x0, #0x1c000                                 
+0000b3d4: add       x0, x0, #0xe38                               
+0000b3d8: bl        #0xf630                                       // _os_unfair_lock_lock
+0000b3dc: adrp      x8, #0x1c000                                 
+0000b3e0: ldrb      w9, [x8, #0xe3c]                             
+0000b3e4: tbnz      w9, #0, #0xb468                              
+0000b3e8: mov       w9, #1                                       
+0000b3ec: strb      w9, [x8, #0xe3c]                             
+0000b3f0: adrp      x8, #0x1c000                                 
+0000b3f4: ldr       x0, [x8, #0x1c8]                             
+0000b3f8: adrp      x2, #0x11000                                 
+0000b3fc: add       x2, x2, #0x76f                               
+0000b400: bl        #0xfce4                                       // objc_msgSend$stringWithUTF8String_
+0000b404: mov       x29, x29                                     
+0000b408: bl        #0xf5f4                                       // _objc_retainAutoreleasedReturnValue
+0000b40c: mov       x19, x0                                      
+0000b410: str       xzr, [sp, #8]                                
+0000b414: add       x4, sp, #8                                   
+0000b418: mov       x0, x20                                      
+0000b41c: mov       x2, x19                                      
+0000b420: mov       x3, #0                                       
+0000b424: bl        #0xf964                                       // objc_msgSend$newLibraryWithSource_options_error_
+0000b428: mov       x21, x0                                      
+0000b42c: ldr       x0, [sp, #8]                                 
+0000b430: bl        #0xf5d0                                       // _objc_retain
+0000b434: mov       x20, x0                                      
+0000b438: cbz       x21, #0xb478                                 
+0000b43c: adrp      x8, #0x1c000                                 
+0000b440: ldr       x0, [x8, #0x350]                             
+0000b444: str       x21, [x8, #0x350]                            
+0000b448: bl        #0xf5c4                                       // _objc_release
+0000b44c: adrp      x0, #0x11000                                 
+0000b450: add       x0, x0, #0x75a                               
+0000b454: bl        #0x8760                                       // FUN_00008760
+0000b458: mov       x0, x20                                      
+0000b45c: bl        #0xf5c4                                       // _objc_release
+0000b460: mov       x0, x19                                      
+0000b464: bl        #0xf5c4                                       // _objc_release
+0000b468: adrp      x0, #0x1c000                                 
+0000b46c: add       x0, x0, #0xe38                               
+0000b470: bl        #0xf63c                                       // _os_unfair_lock_unlock
+0000b474: b         #0xb4d0                                      
+0000b478: mov       x0, x20                                      
+0000b47c: bl        #0xf904                                       // objc_msgSend$localizedDescription
+0000b480: mov       x29, x29                                     
+0000b484: bl        #0xf5f4                                       // _objc_retainAutoreleasedReturnValue
+0000b488: bl        #0xf5dc                                       // _objc_retainAutorelease
+0000b48c: mov       x22, x0                                      
+0000b490: bl        #0xf6e4                                       // objc_msgSend$UTF8String
+0000b494: str       x0, [sp]                                     
+0000b498: adrp      x0, #0x11000                                 
+0000b49c: add       x0, x0, #0x741                               
+0000b4a0: bl        #0x8760                                       // FUN_00008760
+0000b4a4: mov       x0, x22                                      
+0000b4a8: bl        #0xf5c4                                       // _objc_release
+0000b4ac: adrp      x0, #0x1c000                                 
+0000b4b0: add       x0, x0, #0xe38                               
+0000b4b4: bl        #0xf63c                                       // _os_unfair_lock_unlock
+0000b4b8: mov       x0, x21                                      
+0000b4bc: bl        #0xf5c4                                       // _objc_release
+0000b4c0: mov       x0, x20                                      
+0000b4c4: bl        #0xf5c4                                       // _objc_release
+0000b4c8: mov       x0, x19                                      
+0000b4cc: bl        #0xf5c4                                       // _objc_release
+0000b4d0: ldp       x29, x30, [sp, #0x30]                        
+0000b4d4: ldp       x20, x19, [sp, #0x20]                        
+0000b4d8: ldp       x22, x21, [sp, #0x10]                        
+0000b4dc: add       sp, sp, #0x40                                
+0000b4e0: ret                                                    

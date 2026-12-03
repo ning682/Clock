@@ -1,0 +1,25 @@
+name: Build source clock
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: Architecture
+        type: choice
+        default: both
+        options: [both, arm64, arm64e]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check source and resources
+        run: python3 tools/check.py
+      - name: Build, sign and verify native packages
+        run: python3 tools/build.py --arch '${{ inputs.arch }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SBXClockStandalone-source-build
+          path: dist/*
+          if-no-files-found: error

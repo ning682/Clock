@@ -1,0 +1,219 @@
+0000afe0: pacibsp                                                
+0000afe4: sub       sp, sp, #0xa0                                
+0000afe8: stp       d11, d10, [sp, #0x20]                        
+0000afec: stp       d9, d8, [sp, #0x30]                          
+0000aff0: stp       x28, x27, [sp, #0x40]                        
+0000aff4: stp       x26, x25, [sp, #0x50]                        
+0000aff8: stp       x24, x23, [sp, #0x60]                        
+0000affc: stp       x22, x21, [sp, #0x70]                        
+0000b000: stp       x20, x19, [sp, #0x80]                        
+0000b004: stp       x29, x30, [sp, #0x90]                        
+0000b008: add       x29, sp, #0x90                               
+0000b00c: mov       x21, x7                                      
+0000b010: mov       x19, x6                                      
+0000b014: mov       x20, x5                                      
+0000b018: fmov      d10, d2                                      
+0000b01c: fmov      s8, s1                                       
+0000b020: mov       x22, x4                                      
+0000b024: fmov      s9, s0                                       
+0000b028: mov       x23, x3                                      
+0000b02c: mov       x24, x2                                      
+0000b030: mov       x25, x1                                      
+0000b034: mov       x26, x0                                      
+0000b038: cbz       x1, #0xb04c                                  
+0000b03c: adrp      x8, #0x1c000                                 
+0000b040: ldr       x8, [x8, #0x210]                             
+0000b044: ldr       w27, [x25, x8]                               
+0000b048: b         #0xb050                                      
+0000b04c: mov       w27, #0                                      
+0000b050: mov       x0, x27                                      
+0000b054: bl        #0xb34c                                       // FUN_0000b34c
+0000b058: cbz       w0, #0xb0f0                                  
+0000b05c: mov       w8, #0                                       
+0000b060: adrp      x9, #0x1c000                                 
+0000b064: add       x9, x9, #0xde0                               
+0000b068: mov       w28, #1                                      
+0000b06c: casal     w8, w28, [x9]                                
+0000b070: cmp       w8, #0                                       
+0000b074: b.ne      #0xb08c                                      
+0000b078: stp       x26, x25, [sp, #8]                           
+0000b07c: str       x27, [sp]                                    
+0000b080: adrp      x0, #0x11000                                 
+0000b084: add       x0, x0, #0x2d1                               
+0000b088: bl        #0x8748                                       // FUN_00008748
+0000b08c: adrp      x0, #0x1c000                                 
+0000b090: add       x0, x0, #0x250                               
+0000b094: ldr       x8, [x0]                                     
+0000b098: blraaz    x8                                           
+0000b09c: mov       x27, x0                                      
+0000b0a0: strb      w28, [x0]                                    
+0000b0a4: adrp      x0, #0x1c000                                 
+0000b0a8: add       x0, x0, #0x268                               
+0000b0ac: ldr       x8, [x0]                                     
+0000b0b0: blraaz    x8                                           
+0000b0b4: str       d10, [x0]                                    
+0000b0b8: str       x21, [sp]                                    
+0000b0bc: mov       x0, x26                                      
+0000b0c0: mov       x1, x25                                      
+0000b0c4: mov       x2, x24                                      
+0000b0c8: mov       x3, x23                                      
+0000b0cc: fmov      s0, s9                                       
+0000b0d0: mov       x4, x22                                      
+0000b0d4: fmov      s1, s8                                       
+0000b0d8: mov       w5, #0                                       
+0000b0dc: mov       x6, x20                                      
+0000b0e0: mov       x7, x19                                      
+0000b0e4: bl        #0x9c00                                       // FUN_00009c00
+0000b0e8: strb      wzr, [x27]                                   
+0000b0ec: b         #0xb160                                      
+0000b0f0: adrp      x8, #0x1c000                                 
+0000b0f4: ldr       x8, [x8, #0xdd0]                             
+0000b0f8: cbz       x8, #0xb160                                  
+0000b0fc: mov       x0, x26                                      
+0000b100: mov       x1, x25                                      
+0000b104: mov       x2, x24                                      
+0000b108: mov       x3, x23                                      
+0000b10c: fmov      s0, s9                                       
+0000b110: mov       x4, x22                                      
+0000b114: fmov      s1, s8                                       
+0000b118: fmov      d2, d10                                      
+0000b11c: mov       x5, x20                                      
+0000b120: mov       x6, x19                                      
+0000b124: mov       x7, x21                                      
+0000b128: ldp       x29, x30, [sp, #0x90]                        
+0000b12c: ldp       x20, x19, [sp, #0x80]                        
+0000b130: ldp       x22, x21, [sp, #0x70]                        
+0000b134: ldp       x24, x23, [sp, #0x60]                        
+0000b138: ldp       x26, x25, [sp, #0x50]                        
+0000b13c: ldp       x28, x27, [sp, #0x40]                        
+0000b140: ldp       d9, d8, [sp, #0x30]                          
+0000b144: ldp       d11, d10, [sp, #0x20]                        
+0000b148: add       sp, sp, #0xa0                                
+0000b14c: autibsp                                                
+0000b150: eor       x16, x30, x30, lsl #1                        
+0000b154: tbz       x16, #0x3e, #0xb15c                          
+0000b158: brk       #0xc471                                      
+0000b15c: braaz     x8                                           
+0000b160: ldp       x29, x30, [sp, #0x90]                        
+0000b164: ldp       x20, x19, [sp, #0x80]                        
+0000b168: ldp       x22, x21, [sp, #0x70]                        
+0000b16c: ldp       x24, x23, [sp, #0x60]                        
+0000b170: ldp       x26, x25, [sp, #0x50]                        
+0000b174: ldp       x28, x27, [sp, #0x40]                        
+0000b178: ldp       d9, d8, [sp, #0x30]                          
+0000b17c: ldp       d11, d10, [sp, #0x20]                        
+0000b180: add       sp, sp, #0xa0                                
+0000b184: retab                                                  
+0000b188: pacibsp                                                
+0000b18c: sub       sp, sp, #0x90                                
+0000b190: stp       d9, d8, [sp, #0x20]                          
+0000b194: stp       x28, x27, [sp, #0x30]                        
+0000b198: stp       x26, x25, [sp, #0x40]                        
+0000b19c: stp       x24, x23, [sp, #0x50]                        
+0000b1a0: stp       x22, x21, [sp, #0x60]                        
+0000b1a4: stp       x20, x19, [sp, #0x70]                        
+0000b1a8: stp       x29, x30, [sp, #0x80]                        
+0000b1ac: add       x29, sp, #0x80                               
+0000b1b0: mov       x19, x7                                      
+0000b1b4: mov       x20, x6                                      
+0000b1b8: mov       x21, x5                                      
+0000b1bc: fmov      s8, s1                                       
+0000b1c0: mov       x22, x4                                      
+0000b1c4: fmov      s9, s0                                       
+0000b1c8: mov       x23, x3                                      
+0000b1cc: mov       x24, x2                                      
+0000b1d0: mov       x25, x1                                      
+0000b1d4: mov       x26, x0                                      
+0000b1d8: cbz       x1, #0xb1ec                                  
+0000b1dc: adrp      x8, #0x1c000                                 
+0000b1e0: ldr       x8, [x8, #0x210]                             
+0000b1e4: ldr       w27, [x25, x8]                               
+0000b1e8: b         #0xb1f0                                      
+0000b1ec: mov       w27, #0                                      
+0000b1f0: ldr       x28, [x29, #0x10]                            
+0000b1f4: mov       x0, x27                                      
+0000b1f8: bl        #0xb34c                                       // FUN_0000b34c
+0000b1fc: mov       w8, #0                                       
+0000b200: cbz       w0, #0xb290                                  
+0000b204: adrp      x9, #0x1c000                                 
+0000b208: add       x9, x9, #0xde4                               
+0000b20c: mov       w10, #1                                      
+0000b210: casal     w8, w10, [x9]                                
+0000b214: cmp       w8, #0                                       
+0000b218: b.ne      #0xb230                                      
+0000b21c: stp       x26, x25, [sp, #8]                           
+0000b220: str       x27, [sp]                                    
+0000b224: adrp      x0, #0x11000                                 
+0000b228: add       x0, x0, #0x30e                               
+0000b22c: bl        #0x8748                                       // FUN_00008748
+0000b230: str       x28, [x29, #0x10]                            
+0000b234: mov       x0, x26                                      
+0000b238: mov       x1, x25                                      
+0000b23c: mov       x2, x24                                      
+0000b240: mov       x3, x23                                      
+0000b244: fmov      s0, s9                                       
+0000b248: mov       x4, x22                                      
+0000b24c: fmov      s1, s8                                       
+0000b250: mov       x5, x21                                      
+0000b254: mov       x6, x20                                      
+0000b258: mov       x7, x19                                      
+0000b25c: ldp       x29, x30, [sp, #0x80]                        
+0000b260: ldp       x20, x19, [sp, #0x70]                        
+0000b264: ldp       x22, x21, [sp, #0x60]                        
+0000b268: ldp       x24, x23, [sp, #0x50]                        
+0000b26c: ldp       x26, x25, [sp, #0x40]                        
+0000b270: ldp       x28, x27, [sp, #0x30]                        
+0000b274: ldp       d9, d8, [sp, #0x20]                          
+0000b278: add       sp, sp, #0x90                                
+0000b27c: autibsp                                                
+0000b280: eor       x16, x30, x30, lsl #1                        
+0000b284: tbz       x16, #0x3e, #0xb28c                          
+0000b288: brk       #0xc471                                      
+0000b28c: b         #0x9c00                                       // FUN_00009c00
+0000b290: adrp      x9, #0x1c000                                 
+0000b294: add       x9, x9, #0xde8                               
+0000b298: mov       w10, #1                                      
+0000b29c: casal     w8, w10, [x9]                                
+0000b2a0: cmp       w8, #0                                       
+0000b2a4: b.ne      #0xb2bc                                      
+0000b2a8: stp       x26, x25, [sp, #8]                           
+0000b2ac: str       x27, [sp]                                    
+0000b2b0: adrp      x0, #0x11000                                 
+0000b2b4: add       x0, x0, #0x344                               
+0000b2b8: bl        #0x8748                                       // FUN_00008748
+0000b2bc: adrp      x8, #0x1c000                                 
+0000b2c0: ldr       x8, [x8, #0x418]                             
+0000b2c4: cbz       x8, #0xb328                                  
+0000b2c8: str       x28, [x29, #0x10]                            
+0000b2cc: mov       x0, x26                                      
+0000b2d0: mov       x1, x25                                      
+0000b2d4: mov       x2, x24                                      
+0000b2d8: mov       x3, x23                                      
+0000b2dc: fmov      s0, s9                                       
+0000b2e0: mov       x4, x22                                      
+0000b2e4: fmov      s1, s8                                       
+0000b2e8: mov       x5, x21                                      
+0000b2ec: mov       x6, x20                                      
+0000b2f0: mov       x7, x19                                      
+0000b2f4: ldp       x29, x30, [sp, #0x80]                        
+0000b2f8: ldp       x20, x19, [sp, #0x70]                        
+0000b2fc: ldp       x22, x21, [sp, #0x60]                        
+0000b300: ldp       x24, x23, [sp, #0x50]                        
+0000b304: ldp       x26, x25, [sp, #0x40]                        
+0000b308: ldp       x28, x27, [sp, #0x30]                        
+0000b30c: ldp       d9, d8, [sp, #0x20]                          
+0000b310: add       sp, sp, #0x90                                
+0000b314: autibsp                                                
+0000b318: eor       x16, x30, x30, lsl #1                        
+0000b31c: tbz       x16, #0x3e, #0xb324                          
+0000b320: brk       #0xc471                                      
+0000b324: braaz     x8                                           
+0000b328: ldp       x29, x30, [sp, #0x80]                        
+0000b32c: ldp       x20, x19, [sp, #0x70]                        
+0000b330: ldp       x22, x21, [sp, #0x60]                        
+0000b334: ldp       x24, x23, [sp, #0x50]                        
+0000b338: ldp       x26, x25, [sp, #0x40]                        
+0000b33c: ldp       x28, x27, [sp, #0x30]                        
+0000b340: ldp       d9, d8, [sp, #0x20]                          
+0000b344: add       sp, sp, #0x90                                
+0000b348: retab                                                  
