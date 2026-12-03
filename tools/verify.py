@@ -50,7 +50,7 @@ def verify_deb(path,arch):
  assert entry['isController'] and entry['detail']=='ClockListController' and entry['bundle']=='ClockPrefs' and entry['label']=='Clock'
  info=plistlib.loads(files[pref+'Info.plist'])
  assert info['CFBundleIdentifier']=='com.ning.clock.preferences' and info['CFBundleExecutable']=='ClockPrefs'
- assert info['NSPrincipalClass']=='ClockListController' and info['CFBundleShortVersionString']==fields['Version']
+ assert info['NSPrincipalClass']=='ClockListController' and info['CFBundleShortVersionString']==info['CFBundleVersion']==fields['Version']
  for spec in plistlib.loads(files[pref+'Clock.plist'])['items']:
   if 'defaults' in spec:assert spec['defaults']=='com.ning.clock'
  expected={lib+name+suffix for name in ['FTClockFrontend','FTClockBackboard'] for suffix in ['.dylib','.plist']}

@@ -1,4 +1,5 @@
 #include "../src/FTClockGlyphRaster.h"
+#include "../src/FTClockFit.h"
 #include <cassert>
 #include <cstdio>
 
@@ -12,11 +13,31 @@ static void rect(Bytes &mask,int x0,int y0,int x1,int y1,uint8_t value) {
 static Bytes rgba() { return Bytes(4*W*H); }
 
 int main() {
+    // A fixed top and monotonic glyph bottom across the minimum-axis boundary.
+    for (double obstacle=196; obstacle>=80; obstacle-=0.125) {
+        const double hostTop=40, nativeHeight=118;
+        const double a=obstacle-hostTop-FTClockFit::obstacleGap;
+        const double s=FTClockFit::verticalScale(nativeHeight,a);
+        const double next=FTClockFit::verticalScale(nativeHeight,a-0.125);
+        assert(s>0 && next<=s && (s-next)*nativeHeight<0.126);
+        assert(hostTop+FTClockFit::topInset+s*nativeHeight<=obstacle-11.99);
+    }
+    using FTClockFit::releaseCeiling;
+    assert(releaseCeiling(170,140,300,0.016)==140);
+    double opened=releaseCeiling(140,180,300,0.016);
+    assert(opened>140 && opened<180);
+    double settled=opened;
+    for (int i=0;i<120;++i) settled=releaseCeiling(settled,180,300,0.016);
+    assert(settled==180 && releaseCeiling(settled,300,200,0.26)==200);
     // Preserve the exact tuned values and test the rim outside the old bounds.
-    static_assert(rimGlowGain == 1.5 && rimNearWidth == 1.5 && rimFarWidth == 2.5);
+    static_assert(rimGlowGain == 1.5 * 1.6 && rimGlowWidthScale == 1.2 && rimNearWidth == 1.5 && rimFarWidth == 2.5);
     static_assert(shadowOpacity == 0.05 && shadowSigma == 2.8 && shadowOffset == 8.03);
-    assert(byte(rim(-0.5,0,1,1,false).glow)==65);
-    assert(byte(rim(-0.5,0,1,1,true).glow)==80);
+    for (bool dark : {false,true}) {
+        assert(std::abs(rim(-0.5,0,1,1,dark).glow - 2.4*profile(dark,0.5)/255.0)<1e-12);
+        const double depth=dark?16.6:9.6;
+        assert(profile(dark,depth)==0 && rim(-depth,0,1,1,dark).glow>0);
+        assert(rim(-depth*1.3,0,1,1,dark).glow==0);
+    }
     assert(rim(2.3,1,0,0,false).shade>0);
     assert(rim(3,1,0,0,false).shade==0);
     Bytes mask(W*H);
@@ -33,7 +54,7 @@ int main() {
     renderShadow(mask.data(),W,H,2,shadow.data());
     assert(a(glow,56,22)>0 && a(glow,56,30)>0 && a(glow,56,54)>0);
     assert(a(shade,56,31)>0 && a(shade,56,21)>0);
-    assert(a(glow,56,35)==0 && a(shade,56,35)==0);
+    assert(a(glow,56,37)==0 && a(shade,56,35)==0);
     assert(a(shadow,56,60)==0 && a(shadow,56,12)==0 && a(shadow,56,75)>=9);
     auto darkShade=rgba(),darkGlow=rgba();
     renderRim(mask.data(),W,H,true,darkShade.data(),darkGlow.data());

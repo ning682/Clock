@@ -70,7 +70,8 @@ def build(arch,sdk):
  docs=root/'usr/share/doc/com.ning.clock';docs.mkdir(parents=True,exist_ok=True)
  for name in ['Clock-Rim-LICENSE','Clock-Rim-NOTICE']:shutil.copyfile(P/'resources'/name,docs/name)
  dist=P/'dist';dist.mkdir(exist_ok=True)
- deb=dist/('com.ning.clock_1.0.2_iphoneos-'+arch+'.deb');make_deb(stage,deb,arch)
+ version=next(line.split(': ',1)[1] for line in (P/'control').read_text().splitlines() if line.startswith('Version: '))
+ deb=dist/('com.ning.clock_'+version+'_iphoneos-'+arch+'.deb');make_deb(stage,deb,arch)
  return {'file':deb.name,'size':deb.stat().st_size,'sha256':hashlib.sha256(deb.read_bytes()).hexdigest(),'arch':arch}
 if __name__=='__main__':
  a=argparse.ArgumentParser();a.add_argument('--arch',choices=['both','arm64','arm64e'],default='both');args=a.parse_args()

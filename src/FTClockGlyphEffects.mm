@@ -6,6 +6,7 @@
 
 @interface FTClockGlyphImages : NSObject
 @property(nonatomic) CGRect frame;
+@property(nonatomic) CGRect glyphBounds;
 @property(nonatomic) CGFloat scale;
 @property(nonatomic,strong) NSArray *images;
 @end
@@ -16,6 +17,9 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
     CGRect box = CGPathGetPathBoundingBox(path);
     if (CGRectIsNull(box) || CGRectIsEmpty(box) || CGRectIsInfinite(box)) return nil;
     const double pad = FTGlyphRaster::padding;
+    if (CGRectGetWidth(box)<1.0 || CGRectGetHeight(box)<1.0) return nil;
+    const double area = (CGRectGetWidth(box)+2*pad+4)*(CGRectGetHeight(box)+2*pad+4);
+    scale = std::min(scale,CGFloat(std::sqrt(1400000.0/area)));
     const double x0 = std::floor((CGRectGetMinX(box)-pad)*scale);
     const double y0 = std::floor((CGRectGetMinY(box)-pad)*scale);
     const double w = std::ceil((CGRectGetMaxX(box)+pad)*scale)-x0;
@@ -59,6 +63,7 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
     FTClockGlyphImages *result = [FTClockGlyphImages new];
     result.frame = CGRectMake(x0/scale,y0/scale,w/scale,h/scale);
     result.scale = scale;
+    result.glyphBounds = box;
     result.images = images;
     return result;
 }
@@ -69,11 +74,12 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
     BOOL _visible, _dark, _busy;
     CGFloat _scale;
     CGPoint _digitOrigin;
-    CGRect _rasterFrame;
-    NSUInteger _revision, _attempted;
+    CGRect _rasterFrame, _rasterGlyphBounds, _glyphBounds;
+    NSUInteger _revision, _attempted, _styleGeneration;
 }
 - (void)enqueueIfNeeded;
 - (void)clearImages;
+- (void)layoutRaster;
 @end
 
 @implementation FTClockGlyphEffects
@@ -101,7 +107,21 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
     if (_path) CGPathRelease(_path);
     _path = replacement;
     ++_revision;
-    [self clearImages];
+    _glyphBounds = path ? CGPathGetPathBoundingBox(path) : CGRectNull;
+    if (path) [self layoutRaster];
+    else { ++_styleGeneration; [self clearImages]; }
+}
+- (void)layoutRaster {
+    if (!_layers[0].contents || CGRectIsEmpty(_rasterGlyphBounds) || CGRectIsEmpty(_glyphBounds)) return;
+    // Until the replacement raster is ready, map the last good frame to
+    // the live glyph geometry. Shape, rim and shadow move in the same commit.
+    const double sx = CGRectGetWidth(_glyphBounds)/CGRectGetWidth(_rasterGlyphBounds);
+    const double sy = CGRectGetHeight(_glyphBounds)/CGRectGetHeight(_rasterGlyphBounds);
+    const CGRect frame = CGRectMake(
+        _digitOrigin.x+CGRectGetMinX(_glyphBounds)+sx*(CGRectGetMinX(_rasterFrame)-CGRectGetMinX(_rasterGlyphBounds)),
+        _digitOrigin.y+CGRectGetMinY(_glyphBounds)+sy*(CGRectGetMinY(_rasterFrame)-CGRectGetMinY(_rasterGlyphBounds)),
+        sx*_rasterFrame.size.width,sy*_rasterFrame.size.height);
+    for (CALayer *layer in _layers) layer.frame=frame;
 }
 - (void)placeIn:(UIView *)container digitView:(UIView *)digit {
     CALayer *parent = container.layer;
@@ -110,8 +130,7 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
     const CGPoint origin = [digit.layer convertPoint:CGPointZero toLayer:parent];
     if (!CGPointEqualToPoint(origin,_digitOrigin)) {
         _digitOrigin = origin;
-        for (CALayer *layer in _layers) if (layer.contents)
-            layer.frame = CGRectOffset(_rasterFrame,origin.x,origin.y);
+        [self layoutRaster];
     }
     NSArray<CALayer *> *siblings = parent.sublayers;
     NSUInteger i = [siblings indexOfObjectIdenticalTo:digit.layer];
@@ -133,16 +152,18 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
         _dark = dark;
         _scale = scale;
         ++_revision;
+        ++_styleGeneration;
         [self clearImages];
     }
     _visible = visible;
-    for (CALayer *layer in _layers) layer.hidden = !visible || !layer.contents;
+    for (CALayer *layer in _layers) layer.hidden = !visible || !layer.contents || CGRectIsEmpty(_glyphBounds);
     [self enqueueIfNeeded];
 }
 - (void)enqueueIfNeeded {
     if (_busy || !_visible || !_path || _attempted == _revision) return;
     _busy = YES;
-    const NSUInteger ticket = _attempted = _revision;
+    _attempted = _revision;
+    const NSUInteger generation = _styleGeneration;
     const CGFloat scale = _scale;
     const BOOL dark = _dark;
     CGPathRef path = CGPathRetain(_path);
@@ -162,16 +183,16 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
                 FTClockGlyphEffects *strong = weakSelf;
                 if (!strong) return;
                 strong->_busy = NO;
-                if (result && ticket == strong->_revision) {
+                if (result && strong->_path && generation == strong->_styleGeneration) {
                     [CATransaction begin]; [CATransaction setDisableActions:YES];
                     strong->_rasterFrame = result.frame;
-                    const CGRect frame = CGRectOffset(result.frame,strong->_digitOrigin.x,strong->_digitOrigin.y);
+                    strong->_rasterGlyphBounds = result.glyphBounds;
                     [strong->_layers enumerateObjectsUsingBlock:^(CALayer *layer, NSUInteger i, BOOL *) {
                         layer.contentsScale = result.scale;
-                        layer.frame = frame;
                         layer.contents = result.images[i];
-                        layer.hidden = !strong->_visible;
+                        layer.hidden = !strong->_visible || CGRectIsEmpty(strong->_glyphBounds);
                     }];
+                    [strong layoutRaster];
                     [CATransaction commit];
                 }
                 [strong enqueueIfNeeded];

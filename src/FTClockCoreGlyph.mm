@@ -1,4 +1,5 @@
 #import "FTClockCore.h"
+#include "FTClockFit.h"
 #import <float.h>
 #import <math.h>
 #import <stdlib.h>
@@ -26,16 +27,16 @@ UIFont *FTClockCoreRenderFont(FTClockFontStore *store, UIFont *previousFont,
     UIFont *font = [store fontAtPointSize:pointSize heightAxis:height];
     if (!font) return nil;
     CGRect requestedBounds = FTClockLineBounds(text, font, CGRectZero);
-    double natural = ceil(CGRectGetHeight(requestedBounds) + 24.0);  
+    double natural = CGRectGetHeight(requestedBounds) + FTClockFit::verticalInsets;  
     double available = natural;
     if (nearestTop != DBL_MAX)
-        available = fmax((nearestTop - CGRectGetMinY(sourceRect)) - 10.0, 1.0);
-    double minimum = store.minimumHeightAxis;
+        available = fmax((nearestTop - CGRectGetMinY(sourceRect)) - FTClockFit::obstacleGap, 1.0);
+    double minimum = fmin(height, store.minimumHeightAxis);
     UIFont *minimumFont = [store fontAtPointSize:pointSize heightAxis:minimum];
     CGRect minimumBounds = FTClockLineBounds(text, minimumFont, requestedBounds);
      
     if (available < natural) {
-        double minimumNatural = ceil(CGRectGetHeight(minimumBounds) + 24.0);
+        double minimumNatural = CGRectGetHeight(minimumBounds) + FTClockFit::verticalInsets;
         double ratio = (available - minimumNatural) / fmax(natural - minimumNatural, 1.0);
          
         ratio = fmax(isnan(ratio) ? ratio : fmin(ratio, 1.0), 0.0);
@@ -96,14 +97,17 @@ CGPathRef FTClockCoreCreateGlyphPath(NSString *text, UIFont *font,
 
  
 CGPathRef FTClockCorePositionGlyph(CGPathRef path, CGRect lineBounds,
-    CGRect sourceRect, CGSize canvas, double translation) {
-    double top = CGRectGetMinY(sourceRect) - translation + 10.0;
+    CGRect sourceRect, CGSize canvas, double availableHeight) {
+    // Keep the top fixed. Below the font's minimum height, fit the outline
+    // itself instead of suddenly shifting the whole clock up.
+    const double scaleY = FTClockFit::verticalScale(CGRectGetHeight(lineBounds), availableHeight);
+    double top = CGRectGetMinY(sourceRect) + FTClockFit::topInset - 12.0;
      
     double left = fma(-canvas.width, 0.5, CGRectGetMidX(sourceRect));
     CGRect destination = CGRectMake(left, top, canvas.width, canvas.height);
     double x = CGRectGetMinX(destination) +
                (floor((canvas.width - CGRectGetWidth(lineBounds)) * 0.5) - CGRectGetMinX(lineBounds));
-    double y = (CGRectGetMaxY(lineBounds) + 12.0) + CGRectGetMinY(destination);
-    CGAffineTransform transform = {1.0, 0.0, 0.0, -1.0, x, y};
+    double y = fma(CGRectGetMaxY(lineBounds), scaleY, CGRectGetMinY(destination) + 12.0);
+    CGAffineTransform transform = {1.0, 0.0, 0.0, -scaleY, x, y};
     return CGPathCreateCopyByTransformingPath(path, &transform);
 }

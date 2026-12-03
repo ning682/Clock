@@ -87,7 +87,11 @@ static FTClockState *State(UIView *host,BOOL create) {
 }
 @end
 void FTClockTrackMotion(void) { [FTClockMotion.shared trackMotion]; }
-static void TrackObstacle(UIView *view) { if (view) [Obstacles addObject:view]; FTClockTrackMotion(); }
+static void TrackObstacle(UIView *view) {
+    if (view.window) [Obstacles addObject:view];
+    else if (view) [Obstacles removeObject:view];
+    if (FTClockHostEnabled()) FTClockTrackMotion();
+}
 static void HostWindow(UIView *host) {
     FTClockState *state=State(host,FTClockHostEnabled() && host.window);
     if (FTClockHostEnabled() && host.window) [state scheduleApply:@"window"];
@@ -236,6 +240,7 @@ static void RefreshHeader(UIView *view) {
 }
 static void RefreshToggle(UIView *view) {  
     if (!SectionToggle(view)) return;
+    TrackObstacle(view);
     HideVisual(PropertyView(view,"backgroundMaterialView",@"MTMaterialView"));
     HideVisual(PropertyView(view,"glyphView",@"UIImageView"));
     Class material=NSClassFromString(@"MTMaterialView");
@@ -245,6 +250,7 @@ static void RefreshToggle(UIView *view) {
 }
 static void RefreshSection(UIView *view) {  
     if (!Exact(view,@"NCNotificationListSectionHeaderView")) return;
+    TrackObstacle(view);
     RefreshHeader(Get(view,"headerTitleView")); RefreshToggle(Get(view,"clearButton"));
 }
 static void QueueSection(UIView *view) {  
@@ -377,12 +383,12 @@ VOID_HOOK(SubtitleWindow,if (!Modern()) LegacySubtitle(Ancestor(((UIView *)self)
 VOID_HOOK(SubtitleLayout,if (!Modern()) LegacySubtitle(Ancestor(((UIView *)self).superview,@"SBFLockScreenDateView")))
 VOID_HOOK(PlatterWindow,TrackObstacle(self))
 VOID_HOOK(PlatterLayout,TrackObstacle(self))
-VOID_HOOK(ShortWindow,if (!Modern()) TrackObstacle(self))
-VOID_HOOK(ShortLayout,if (!Modern()) TrackObstacle(self))
-VOID_HOOK(LongWindow,if (!Modern()) TrackObstacle(self))
-VOID_HOOK(LongLayout,if (!Modern()) TrackObstacle(self))
-VOID_HOOK(RevealWindow,if (!Modern()) TrackObstacle(self))
-VOID_HOOK(RevealLayout,if (!Modern()) TrackObstacle(self))
+VOID_HOOK(ShortWindow,TrackObstacle(self))
+VOID_HOOK(ShortLayout,TrackObstacle(self))
+VOID_HOOK(LongWindow,TrackObstacle(self))
+VOID_HOOK(LongLayout,TrackObstacle(self))
+VOID_HOOK(RevealWindow,TrackObstacle(self))
+VOID_HOOK(RevealLayout,TrackObstacle(self))
 VOID_HOOK(HeaderWindow,RefreshHeader(self); TrackObstacle(self))
 VOID_HOOK(HeaderLayout,RefreshHeader(self); TrackObstacle(self))
 VOID_HOOK(SectionWindow,RefreshSection(self))
@@ -416,6 +422,7 @@ static void (*OldListFrame)(id,SEL,CGRect),(*OldListOffset)(id,SEL,CGPoint);
 static void ListFrame(id self,SEL cmd,CGRect frame) {
     if (![objc_getAssociatedObject(self,&ListApplyingKey) boolValue]) frame=LegacyListFrame(self,frame);
     OldListFrame(self,cmd,frame);
+    if (FTClockHostEnabled()) FTClockTrackMotion();
 }
 static void ListOffset(id self,SEL cmd,CGPoint offset) { OldListOffset(self,cmd,offset); FTClockTrackMotion(); }
 VOID_HOOK(StructuredWill,if (!Modern()) QueueLegacyList(Find(((UIViewController *)self).view,@"NCNotificationListView")))
@@ -432,7 +439,7 @@ static void DisplayLayout(id self,SEL cmd) {
     UIView *row=Get(display,"complicationRowView");
     double top=row ? CGRectGetMinY([row convertRect:row.bounds toView:display]) : NAN;
     double shift=0.0;
-    if (FTClockHostEnabled() && state.hasRenderedGlyph && row.window && !row.hidden && row.alpha>.01 && CGRectGetHeight(row.bounds)>0) {
+    if (FTClockHostEnabled() && [state nativeTimeNeedsHiding] && row.window && !row.hidden && row.alpha>.01 && CGRectGetHeight(row.bounds)>0) {
         if (state.complicationRow==row && fabs(top-state.complicationLastTop)<1.0) top-=state.complicationLayoutShift;
         shift=state.renderedGlyphBottom+12.0-top;
     }

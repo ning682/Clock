@@ -27,7 +27,7 @@ entry=plistlib.loads((P/'resources/ClockPrefs.plist').read_bytes())['entry']
 assert entry['label']=='Clock' and entry['bundle']=='ClockPrefs' and entry['detail']=='ClockListController' and entry['isController']
 info=plistlib.loads((P/'prefs/Info.plist').read_bytes())
 assert info['CFBundleExecutable']=='ClockPrefs' and info['CFBundleIdentifier']=='com.ning.clock.preferences'
-assert info['NSPrincipalClass']=='ClockListController' and info['CFBundleVersion']==control['Version']
+assert info['NSPrincipalClass']=='ClockListController' and info['CFBundleVersion']==info['CFBundleShortVersionString']==control['Version']
 specs=plistlib.loads((P/'prefs/Clock.plist').read_bytes())['items']
 assert all(x.get('defaults','com.ning.clock')=='com.ning.clock' for x in specs)
 assert all(x.get('cellClass','') in ['','ClockSliderCell','FTClockGradientCell','FTClockSolidColorCell'] for x in specs)

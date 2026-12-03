@@ -12,7 +12,8 @@ namespace FTGlyphRaster {
 constexpr double shadowSigma = 2.8;
 constexpr double shadowOffset = 8.03;
 constexpr double shadowOpacity = 0.05;
-constexpr double rimGlowGain = 1.5;
+constexpr double rimGlowGain = 1.5 * 1.6;
+constexpr double rimGlowWidthScale = 1.2;
 constexpr double rimNearWidth = 1.5;
 constexpr double rimFarWidth = 2.5;
 constexpr double padding = 18.0;
@@ -116,7 +117,7 @@ inline Rim rim(double d, double nx, double ny, double inside, bool dark) {
     double glow = 0;
     if (inside > 0) {
         const double depth = std::max(-d, 0.0);
-        glow = rimGlowGain*profile(dark, depth)*vertical*inside/255.0;
+        glow = rimGlowGain*profile(dark, depth / rimGlowWidthScale)*vertical*inside/255.0;
         // Fade inner shading at its natural tail before the raster extent limit.
         const double fade = std::clamp((112.0-depth)/16.0, 0.0, 1.0);
         if (ny < 0) shade += fade*0.016*std::exp(-std::pow((depth-33)/18,2))*ny*ny*inside;

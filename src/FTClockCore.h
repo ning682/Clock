@@ -32,7 +32,7 @@ CGPathRef FTClockCoreCreateGlyphPath(NSString *text, UIFont *font,
     CGRect *lineBounds, double *typographicWidth) CF_RETURNS_RETAINED;
  
 CGPathRef FTClockCorePositionGlyph(CGPathRef path, CGRect lineBounds,
-    CGRect sourceRect, CGSize canvas, double translation) CF_RETURNS_RETAINED;
+    CGRect sourceRect, CGSize canvas, double availableHeight) CF_RETURNS_RETAINED;
 
  
 struct FTClockRainbowLayers {
