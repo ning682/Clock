@@ -6,11 +6,11 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define FT_CLOCK_MASK_PATH "/var/mobile/Library/Accessibility/sbxclock-mask-shared.bin"
-#define FT_CLOCK_GUARD_PATH "/var/mobile/Library/Accessibility/sbxclock-backboardd-guard.bin"
-#define FT_CLOCK_PREFERENCE_DOMAIN "com.ning.sbxclockstandalone"
-#define FT_CLOCK_PARAMETERS_RELOADED "com.ning.sbxclockstandalone.glass/ParametersReloaded"
-#define FT_CLOCK_PREFS_CHANGED "com.ning.sbxclockstandalone/ReloadPrefs"
+#define FT_CLOCK_MASK_PATH "/var/mobile/Library/Accessibility/clock-mask-shared.bin"
+#define FT_CLOCK_GUARD_PATH "/var/mobile/Library/Accessibility/clock-backboardd-guard.bin"
+#define FT_CLOCK_PREFERENCE_DOMAIN "com.ning.clock"
+#define FT_CLOCK_PARAMETERS_RELOADED "com.ning.clock.glass/ParametersReloaded"
+#define FT_CLOCK_PREFS_CHANGED "com.ning.clock/ReloadPrefs"
 
 typedef float FTClockFloat2 __attribute__((ext_vector_type(2)));
 typedef float FTClockFloat4 __attribute__((ext_vector_type(4)));

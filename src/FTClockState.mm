@@ -314,7 +314,7 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     CGRect frame=container.bounds;
     if (!self.glassView) {
         self.glassView=[[FTClockBackdropView alloc] initWithFrame:frame groupName:nil
-            filterType:@"com.ning.sbxclockstandalone.glass.clock"];
+            filterType:@"com.ning.clock.glass.clock"];
         self.glassView.userInteractionEnabled=NO;
         self.glassView.backgroundColor=UIColor.clearColor;
     }

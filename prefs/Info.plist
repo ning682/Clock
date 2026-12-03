@@ -3,16 +3,16 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleExecutable</key>
-	<string>SBXClockPrefs</string>
+	<string>ClockPrefs</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.ning.sbxclockstandalone.preferences</string>
+	<string>com.ning.clock.preferences</string>
 	<key>CFBundlePackageType</key>
 	<string>BNDL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.1</string>
+	<string>1.0.2</string>
 	<key>CFBundleVersion</key>
-	<string>1.0.1</string>
+	<string>1.0.2</string>
 	<key>NSPrincipalClass</key>
-	<string>SBXClockListController</string>
+	<string>ClockListController</string>
 </dict>
 </plist>

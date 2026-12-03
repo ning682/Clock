@@ -14,8 +14,8 @@
 __asm__(".linker_option \"-framework\", \"CoreMotion\"");
 #endif
 
-// Notification wire name is deliberately unchanged (0x17fd8 / CFString 0x51a68).
-NSString * const FTClockBackdropFilterDidAttachNotification = @"LGLiveBackdropViewFilterDidAttach";
+// Clock-only notification; observers use this exported constant.
+NSString * const FTClockBackdropFilterDidAttachNotification = @"com.ning.clock/FilterDidAttach";
 
 // Only the fields consumed by this host are reproduced. Original table has
 // 29 records, stride 0x48, at 0x50818: type +8, prefix +16, blur +44,
@@ -60,7 +60,7 @@ static const FTClockBackdropHost FTBackdropHosts[] = {
 
 static NSInteger FTBackdropHostIndex(NSString *type) {
     const char *s = type.UTF8String;
-    const char *base = "com.ning.sbxclockstandalone.glass.";
+    const char *base = "com.ning.clock.glass.";
     if (!s || strncmp(s, base, strlen(base))) return NSNotFound;
     s += strlen(base);
     for (NSInteger i = 0; i < 29; ++i) {
@@ -220,7 +220,7 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
 }
 - (NSString *)lgEffectiveFilterType { // 0x16278
     // The nil/empty branch returns early, without dark/refresh/radius suffixes.
-    if (!_lgFilterType.length) return @"com.ning.sbxclockstandalone.glass.refraction";
+    if (!_lgFilterType.length) return @"com.ning.clock.glass.refraction";
     NSString *type = _lgFilterType;
     NSInteger host = FTBackdropHostIndex(type);
     if (host != 16 && !CGRectIsEmpty(self.bounds)) {
@@ -263,7 +263,7 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
             static uint32_t salt;
             static dispatch_once_t once;
             dispatch_once(&once, ^{ salt = arc4random(); }); // 0x1690c
-            _lgGroupName = [NSString stringWithFormat:@"com.ning.sbxclockstandalone.glass.p%d.%08x.g%u",
+            _lgGroupName = [NSString stringWithFormat:@"com.ning.clock.glass.p%d.%08x.g%u",
                             getpid(), salt, _lgId];
         }
         self.userInteractionEnabled = NO;
@@ -276,7 +276,7 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
             parameterObserverInstalled = YES;
             CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
                 FTBackdropParameterNotification,
-                CFSTR("com.ning.sbxclockstandalone.glass/ParametersReloaded"), NULL,
+                CFSTR("com.ning.clock.glass/ParametersReloaded"), NULL,
                 CFNotificationSuspensionBehaviorDeliverImmediately);
         }
         [FTBackdropViews addObject:self];
@@ -286,7 +286,7 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
             if (!FTBackdropMotionObserverInstalled) {
                 FTBackdropMotionObserverInstalled = YES;
                 CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
-                    FTBackdropPreferenceNotification, CFSTR("com.wkk.systembox.prefschanged"), NULL,
+                    FTBackdropPreferenceNotification, CFSTR("com.ning.clock/ReloadPrefs"), NULL,
                     CFNotificationSuspensionBehaviorDeliverImmediately);
             }
             FTBackdropUpdateMotionPreferences();
@@ -473,7 +473,7 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
             [layer setValue:@NO forKey:@"layerUsesCoreImageFilters"];
             [layer setValue:@NO forKey:@"windowServerAware"];
             [layer setValue:_lgGroupName forKey:@"groupName"];
-            [layer setValue:@"com.wkk.clockglass" forKey:@"groupNamespace"];
+            [layer setValue:@"com.ning.clock.glass" forKey:@"groupNamespace"];
             [layer setValue:@YES forKey:@"ignoresScreenClip"];
             _backdropConfigured = YES;
         }
@@ -540,7 +540,7 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
             return; // Do not claim an attachment or install a visual substitute.
         }
         // Same protocol as the Feature-owned backboard component.
-        if (access("/var/mobile/Library/Accessibility/sbxclock-gaussian-identity-state.bin", F_OK) == 0) {
+        if (access("/var/mobile/Library/Accessibility/clock-gaussian-identity-state.bin", F_OK) == 0) {
             @try { [filter setValue:@1.0 forKey:@"inputRadius"]; }
             @catch (__unused NSException *exception) {} // 0x18080
         }

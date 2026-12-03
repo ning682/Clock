@@ -14,12 +14,14 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+      - name: Ensure native Debian extraction tools
+        run: command -v dpkg-deb >/dev/null || brew install dpkg
       - name: Check source and resources
         run: python3 tools/check.py
       - name: Build, sign and verify native packages
         run: python3 tools/build.py --arch '${{ inputs.arch }}'
       - uses: actions/upload-artifact@v4
         with:
-          name: SBXClockStandalone-source-build
+          name: Clock-source-build
           path: dist/*
           if-no-files-found: error

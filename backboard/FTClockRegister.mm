@@ -16,8 +16,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#define IDENTITY_PATH "/var/mobile/Library/Accessibility/sbxclock-gaussian-identity-state.bin"
-#define SAFE_WIRE "com.ning.sbxclockstandalone.glass/BackboarddSafeMode"
+#define IDENTITY_PATH "/var/mobile/Library/Accessibility/clock-gaussian-identity-state.bin"
+#define SAFE_WIRE "com.ning.clock.glass/BackboarddSafeMode"
 #include "FTClockHostTable.inc"
 
 // Assembly passthrough for the private edge-info ABI: preserve all incoming
@@ -58,7 +58,7 @@ HookFunction Hook=nullptr;
 void RegisterFilters(void);
 void Log(const char *s) {
     if (!Debug) return;
-    FILE *f=fopen("/var/mobile/Library/Accessibility/sbxclock-backboardd.log","a");
+    FILE *f=fopen("/var/mobile/Library/Accessibility/clock-backboardd.log","a");
     if (f) { fprintf(f,"[FeatureClock] %s\n",s); fclose(f); }
 }
 bool HexColor(id value,float out[4]) { // 0xd280: no extra scanner-isAtEnd gate.
@@ -74,7 +74,7 @@ bool HexColor(id value,float out[4]) { // 0xd280: no extra scanner-isAtEnd gate.
 NSDictionary *Preferences(void) {
     // Feature adaptation of original jbroot(com.wkk.systembox.plist), still a
     // mobile preference file; backboardd's CF current-user would be root.
-    const char *plain="/var/mobile/Library/Preferences/com.ning.sbxclockstandalone.plist";
+    const char *plain="/var/mobile/Library/Preferences/com.ning.clock.plist";
     using Root=const char *(*)(const char *);
     Root root=(Root)dlsym(RTLD_DEFAULT,"jbroot");
     const char *path=root?root(plain):plain;
@@ -261,7 +261,7 @@ void RegisterFilters(void) { // 0x88b8.
     const bool hookMode=true; // arm64e ctor 0x1c3cc is always 1.
 #else
     const bool hookMode=Major<15 || Major>=17 ||
-        access("/var/mobile/Library/Accessibility/lg_force_hook",F_OK)==0;
+        access("/var/mobile/Library/Accessibility/clock-force-hook",F_OK)==0;
 #endif
     if (hookMode && !InstallGaussianHooks()) { Log("Gaussian hooks unavailable"); return; }
     if (!*Symbols.filterTableSlot) {
@@ -293,7 +293,7 @@ void RegisterFilters(void) { // 0x88b8.
     if (!FTClockRenderConfigure(&bindings)) { Log("renderer binding failed; no custom filters registered"); return; }
     LoadPreferences();
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),NULL,PreferencesChanged,
-        CFSTR("com.ning.sbxclockstandalone/ReloadPrefs"),NULL,CFNotificationSuspensionBehaviorCoalesce);
+        CFSTR("com.ning.clock/ReloadPrefs"),NULL,CFNotificationSuspensionBehaviorCoalesce);
     uint32_t base=Symbols.internAtom(OriginalHosts[0].filterName);
     Hosts[0].atom=base;
     Add(base,descriptor,{0,0,false,false});

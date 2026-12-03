@@ -77,8 +77,8 @@ bool ReadShape(unsigned which, FTClockFloat2 &origin, FTClockFloat2 &size) {
     if (which > 1) return false;
     Lock guard(&gShapeLock);
     static const char *names[] = {
-        "com.ning.sbxclockstandalone.glass.lensrect.prefssegment",
-        "com.ning.sbxclockstandalone.glass.lensrect.tabbarselect"
+        "com.ning.clock.glass.lensrect.prefssegment",
+        "com.ning.clock.glass.lensrect.tabbarselect"
     };
     if (!gShapeRegistered[which]) {
         int token = 0;

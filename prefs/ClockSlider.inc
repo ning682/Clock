@@ -1,10 +1,10 @@
 // Standalone settings adaptation; not a claim of original UI pixel parity.
-@interface SBXClockSliderCell : PSTableCell
+@interface ClockSliderCell : PSTableCell
 @property(nonatomic,strong) UISlider *slider;
 @property(nonatomic,strong) UILabel *caption;
 - (void)changed:(UISlider *)sender;
 @end
-@implementation SBXClockSliderCell
+@implementation ClockSliderCell
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier specifier:(PSSpecifier *)specifier {
  if ((self=[super initWithStyle:style reuseIdentifier:identifier specifier:specifier])) {
   self.selectionStyle=UITableViewCellSelectionStyleNone;

@@ -113,7 +113,7 @@ static BOOL ArtworkRegistered;
 static BOOL RegisterArtwork(void) {
     if (!ArtworkRegistered) {
         int token=0;
-        if (notify_register_check("com.ning.sbxclockstandalone.glass.lensrect.npartwork",&token)!=0) return NO;
+        if (notify_register_check("com.ning.clock.glass.lensrect.npartwork",&token)!=0) return NO;
         ArtworkToken=token; ArtworkRegistered=YES;
     }
     return ArtworkToken>=0;
@@ -466,7 +466,7 @@ void FTInstallOriginalClock(void) {
         if (![FTProcess() isEqualToString:@"com.apple.springboard"] && ![FTProcess() isEqualToString:@"SpringBoard"]) return;
         BackboardSafe=ReadSafeMode();
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),NULL,SafeModeChanged,
-            CFSTR("com.ning.sbxclockstandalone.glass/BackboarddSafeMode"),NULL,CFNotificationSuspensionBehaviorDeliverImmediately);
+            CFSTR("com.ning.clock.glass/BackboarddSafeMode"),NULL,CFNotificationSuspensionBehaviorDeliverImmediately);
         ClockHook("CSProminentLayoutController","complicationElementBoundingTopY",(IMP)ComplicationClass,(IMP *)&OldComplicationClass,"d@:",YES);
         (void)FTClockFontStore.shared;
         [NSNotificationCenter.defaultCenter addObserverForName:FTClockBackdropFilterDidAttachNotification object:nil

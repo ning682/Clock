@@ -1,5 +1,8 @@
 from pathlib import Path
-import subprocess,plistlib,hashlib,sys,json,os,ast
+import subprocess,plistlib,hashlib,sys,json,os,ast,argparse
+parser=argparse.ArgumentParser(description='Clock source, resource and packaging checks')
+parser.add_argument('--static-only',action='store_true',help='Run source/resource/packaging checks without invoking the compiler; not a syntax pass')
+args=parser.parse_args()
 P=Path(__file__).resolve().parents[1]
 for f in P.glob('prefs/*.plist'):plistlib.loads(f.read_bytes())
 assert not list(P.rglob('*.dylib')),'Original precompiled dylibs must not be build inputs'
@@ -11,19 +14,41 @@ assert raw.startswith('R"FTMETAL(') and raw.rstrip().endswith(')FTMETAL"')
 text=raw[len('R"FTMETAL('):raw.rindex(')FTMETAL"')]
 assert text.encode()==metal
 for f in P.glob('tools/*.py'):ast.parse(f.read_text())
-for f in list(P.glob('src/*'))+list(P.glob('backboard/*.mm')):
- assert 'com.ning.feature' not in f.read_text(),f
+# Guard the agreed public name and every live preference / notification channel.
+control=dict(line.split(': ',1) for line in (P/'control').read_text().splitlines() if ': ' in line)
+assert control['Package']=='com.ning.clock' and control['Name']=='Clock'
+assert control['Author']==control['Maintainer']=='Ning'
+assert not any(control.get(x) for x in ['Conflicts','Replaces','Breaks'])
+old_names=['SB'+'X','sb'+'x','Ning'+'Clock','ning'+'clock','com.ning.'+'feature','com.wkk.systembox'+'.prefschanged','com.wkk.systembox'+'.clockglass']
+for folder in ['src','backboard','prefs','resources']:
+ for f in (P/folder).iterdir():
+  if not f.is_file() or f.suffix in ['.png','.ttf']:continue
+  text=f.read_text()
+  assert not any(x in text or x in f.name for x in old_names),f
+entry=plistlib.loads((P/'resources/ClockPrefs.plist').read_bytes())['entry']
+assert entry['label']=='Clock' and entry['bundle']=='ClockPrefs' and entry['detail']=='ClockListController' and entry['isController']
+info=plistlib.loads((P/'prefs/Info.plist').read_bytes())
+assert info['CFBundleExecutable']=='ClockPrefs' and info['CFBundleIdentifier']=='com.ning.clock.preferences'
+assert info['NSPrincipalClass']=='ClockListController' and info['CFBundleVersion']==control['Version']
 specs=plistlib.loads((P/'prefs/Clock.plist').read_bytes())['items']
-assert all(x.get('cellClass','') in ['','SBXClockSliderCell','FTClockGradientCell','FTClockSolidColorCell'] for x in specs)
+assert all(x.get('defaults','com.ning.clock')=='com.ning.clock' for x in specs)
+assert all(x.get('cellClass','') in ['','ClockSliderCell','FTClockGradientCell','FTClockSolidColorCell'] for x in specs)
+for file in ['src/FTRuntime.mm','backboard/FTClockRegister.mm','backboard/FTClockRender.h','prefs/FTClockColorPreferences.inc']:
+ assert 'com.ning.clock/ReloadPrefs' in (P/file).read_text(),file
+subprocess.run([sys.executable,str(P/'tools/test_packaging.py')],check=True)
+if args.static_only:
+ print('PASS: static source, font/Metal hashes, namespace, settings and native packaging regression; compiler NOT run',flush=True)
+ sys.exit(0)
 sdk=os.environ.get('SDKROOT')
 if not sdk:
  sdk=subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-path'],text=True).strip() if sys.platform=='darwin' else '/opt/theos/sdks/iPhoneOS16.5.sdk'
-files=sorted(P.glob('src/*.mm'))+sorted(P.glob('backboard/*.mm'))+[P/'prefs/SBXClockPrefs.mm']
+files=sorted(P.glob('src/*.mm'))+sorted(P.glob('backboard/*.mm'))+[P/'prefs/ClockPrefs.mm']
 for arch in ['arm64','arm64e']:
  for f in files:
   cmd=(['xcrun','--sdk','iphoneos'] if sys.platform=='darwin' else [])+['clang++','-target',arch+'-apple-ios15.0','-isysroot',sdk,'-std=c++17','-fobjc-arc','-fblocks','-fsyntax-only','-Werror','-Wno-deprecated-declarations',str(f)]
-  r=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+  # Stream diagnostics to the caller's log; unbounded PIPE reads can exhaust
+  # the iSH guest even when the compiler itself completed successfully.
+  r=subprocess.run(cmd,stderr=subprocess.STDOUT)
   print(arch,f.relative_to(P),r.returncode,flush=True)
-  if r.stdout:print(r.stdout,flush=True)
   if r.returncode:sys.exit(r.returncode)
 print('PASS: source-only, font and Metal hashes, namespace, settings classes, both architecture syntax')

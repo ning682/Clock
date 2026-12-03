@@ -1,7 +1,7 @@
-// Included only by SBXDesktopPrefs.mm. Original SystemBoxPrefs arm64:
+// Included only by ClockDesktopPrefs.mm. Original SystemBoxPrefs arm64:
 // color parser 0xd3d8; swatch 0xcd1c; cells 0xc854/0xd77c;
 // picker/save 0xde9c..0xe6ac. Feature uses its existing CFPreferences domain.
-static CFStringRef const FTClockSettingsDomain = CFSTR("com.ning.sbxclockstandalone");
+static CFStringRef const FTClockSettingsDomain = CFSTR("com.ning.clock");
 static NSString * const FTClockSettingsPalette[5] = {
     @"#3DDEFA", @"#4F80FF", @"#AD57FF", @"#FF5CB3", @"#FFBA63"
 };
@@ -23,11 +23,11 @@ static BOOL FTClockSettingsWrite(NSDictionary *changes, NSArray *removed) {
     CFPreferencesSetMultiple((__bridge CFDictionaryRef)changes,(__bridge CFArrayRef)removed,
         FTClockSettingsDomain,kCFPreferencesCurrentUser,kCFPreferencesAnyHost);
     if (!CFPreferencesAppSynchronize(FTClockSettingsDomain)) {
-        SBXPLog(@"[Clock] 保存颜色设置失败");
+        ClockPLog(@"[Clock] 保存颜色设置失败");
         return NO;
     }
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
-        CFSTR("com.ning.sbxclockstandalone/ReloadPrefs"),NULL,NULL,true);
+        CFSTR("com.ning.clock/ReloadPrefs"),NULL,NULL,true);
     return YES;
 }
 static UIColor *FTClockSettingsColor(id value, UIColor *fallback) { // 0xd3d8.
@@ -135,7 +135,7 @@ static UIButton *FTClockSettingsSwatch(NSInteger index, NSString *label) { // 0x
 - (void)colorTapped:(UIButton *)button { // 0xd0b8: use the specifier's target.
     id target=[[self specifier] target];
     if ([target respondsToSelector:@selector(chooseGradientColor:)])
-        [(SBXClockListController *)target chooseGradientColor:button];
+        [(ClockListController *)target chooseGradientColor:button];
 }
 - (void)refreshCellContentsWithSpecifier:(PSSpecifier *)specifier {
     [super refreshCellContentsWithSpecifier:specifier];
@@ -169,7 +169,7 @@ static UIButton *FTClockSettingsSwatch(NSInteger index, NSString *label) { // 0x
 - (void)openColorPicker {
     id target=[[self specifier] target];
     if ([target respondsToSelector:@selector(chooseCustomClockColor)])
-        [(SBXClockListController *)target chooseCustomClockColor];
+        [(ClockListController *)target chooseCustomClockColor];
 }
 - (void)refreshCellContentsWithSpecifier:(PSSpecifier *)specifier {
     [super refreshCellContentsWithSpecifier:specifier];

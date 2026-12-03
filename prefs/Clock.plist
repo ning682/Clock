@@ -18,7 +18,7 @@
 			<key>default</key>
 			<false/>
 			<key>defaults</key>
-			<string>com.ning.sbxclockstandalone</string>
+			<string>com.ning.clock</string>
 			<key>key</key>
 			<string>Clock.Enabled</string>
 			<key>label</key>
@@ -40,7 +40,7 @@
 			<key>default</key>
 			<false/>
 			<key>defaults</key>
-			<string>com.ning.sbxclockstandalone</string>
+			<string>com.ning.clock</string>
 			<key>key</key>
 			<string>Clock.Rainbow.Enabled</string>
 			<key>label</key>
@@ -68,7 +68,7 @@
 			<key>default</key>
 			<false/>
 			<key>defaults</key>
-			<string>com.ning.sbxclockstandalone</string>
+			<string>com.ning.clock</string>
 			<key>key</key>
 			<string>Clock.CustomColor.Enabled</string>
 			<key>label</key>
@@ -96,11 +96,11 @@
 		</dict>
 		<dict>
 			<key>cellClass</key>
-			<string>SBXClockSliderCell</string>
+			<string>ClockSliderCell</string>
 			<key>default</key>
 			<real>750.0</real>
 			<key>defaults</key>
-			<string>com.ning.sbxclockstandalone</string>
+			<string>com.ning.clock</string>
 			<key>height</key>
 			<integer>70</integer>
 			<key>key</key>
@@ -128,11 +128,11 @@
 		</dict>
 		<dict>
 			<key>cellClass</key>
-			<string>SBXClockSliderCell</string>
+			<string>ClockSliderCell</string>
 			<key>default</key>
 			<real>1.25</real>
 			<key>defaults</key>
-			<string>com.ning.sbxclockstandalone</string>
+			<string>com.ning.clock</string>
 			<key>height</key>
 			<integer>70</integer>
 			<key>key</key>
@@ -160,11 +160,11 @@
 		</dict>
 		<dict>
 			<key>cellClass</key>
-			<string>SBXClockSliderCell</string>
+			<string>ClockSliderCell</string>
 			<key>default</key>
 			<real>100.0</real>
 			<key>defaults</key>
-			<string>com.ning.sbxclockstandalone</string>
+			<string>com.ning.clock</string>
 			<key>height</key>
 			<integer>70</integer>
 			<key>key</key>
@@ -192,11 +192,11 @@
 		</dict>
 		<dict>
 			<key>cellClass</key>
-			<string>SBXClockSliderCell</string>
+			<string>ClockSliderCell</string>
 			<key>default</key>
 			<real>300.0</real>
 			<key>defaults</key>
-			<string>com.ning.sbxclockstandalone</string>
+			<string>com.ning.clock</string>
 			<key>height</key>
 			<integer>70</integer>
 			<key>key</key>
@@ -224,11 +224,11 @@
 		</dict>
 		<dict>
 			<key>cellClass</key>
-			<string>SBXClockSliderCell</string>
+			<string>ClockSliderCell</string>
 			<key>default</key>
 			<real>0.0</real>
 			<key>defaults</key>
-			<string>com.ning.sbxclockstandalone</string>
+			<string>com.ning.clock</string>
 			<key>height</key>
 			<integer>70</integer>
 			<key>key</key>
@@ -256,7 +256,7 @@
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
-			<string>com.ning.sbxclockstandalone</string>
+			<string>com.ning.clock</string>
 			<key>key</key>
 			<string>Clock.HideNotificationCenterVisuals</string>
 			<key>label</key>
@@ -266,6 +266,6 @@
 		</dict>
 	</array>
 	<key>title</key>
-	<string>锁屏时间大字体</string>
+	<string>Clock</string>
 </dict>
 </plist>

@@ -2,6 +2,6 @@
 #import "FTClockState.h"
 
 // Feature-owned storage; both front and render-server ports use these paths.
-#define FT_CLOCK_MASK_PATH "/var/mobile/Library/Accessibility/sbxclock-mask-shared.bin"
-#define FT_CLOCK_GUARD_PATH "/var/mobile/Library/Accessibility/sbxclock-backboardd-guard.bin"
+#define FT_CLOCK_MASK_PATH "/var/mobile/Library/Accessibility/clock-mask-shared.bin"
+#define FT_CLOCK_GUARD_PATH "/var/mobile/Library/Accessibility/clock-backboardd-guard.bin"
 void FTInstallOriginalClock(void);

@@ -14,8 +14,19 @@ def verify_macho(f,arch):
  assert cpu==0x100000c and sub==(0x80000002 if arch=='arm64e' else 0),(str(f),hex(cpu),hex(sub))
  run(['codesign','--verify','--strict',f])
 def packed_tar(entries):
+ # dpkg creates files through .dpkg-new; every ancestor must be an explicit
+ # directory member, before its children. File-only tars break fresh installs.
+ entries=list(entries);directories={'.'}
+ for name,_,_ in entries:
+  path=Path(name)
+  assert not path.is_absolute() and '..' not in path.parts,name
+  directories.update(str(x) for x in path.parents)
  b=io.BytesIO()
  with tarfile.open(fileobj=b,mode='w',format=tarfile.USTAR_FORMAT) as t:
+  for name in sorted(directories,key=lambda x:(len(Path(x).parts),x)):
+   x=tarfile.TarInfo('./' if name=='.' else './'+name+'/')
+   x.type=tarfile.DIRTYPE;x.uid=x.gid=0;x.mtime=0;x.uname=x.gname='root';x.mode=0o755
+   t.addfile(x)
   for name,data,mode in entries:
    x=tarfile.TarInfo('./'+name);x.uid=x.gid=0;x.mtime=0;x.uname=x.gname='root';x.mode=mode;x.size=len(data);t.addfile(x,io.BytesIO(data))
  return gzip.compress(b.getvalue(),mtime=0)
@@ -23,7 +34,7 @@ def make_deb(stage,out,arch):
  files=sorted(x for x in stage.rglob('*') if x.is_file())
  ctl=(P/'control').read_text().replace('Architecture: iphoneos-arm64e','Architecture: iphoneos-'+arch)
  ctl+='Installed-Size: '+str((sum(x.stat().st_size for x in files)+1023)//1024)+'\n'
- parts=[('debian-binary',b'2.0\n'),('control.tar.gz',packed_tar([('control',ctl.encode(),0o644)])),('data.tar.gz',packed_tar([(str(f.relative_to(stage)),f.read_bytes(),0o755 if f.suffix=='.dylib' or f.name=='SBXClockPrefs' else 0o644) for f in files]))]
+ parts=[('debian-binary',b'2.0\n'),('control.tar.gz',packed_tar([('control',ctl.encode(),0o644)])),('data.tar.gz',packed_tar([(str(f.relative_to(stage)),f.read_bytes(),0o755 if f.suffix=='.dylib' or f.name=='ClockPrefs' else 0o644) for f in files]))]
  b=bytearray(b'!<arch>\n')
  for name,data in parts:
   b+=f'{name+"/":<16}{0:<12}{0:<6}{0:<6}{"100644":<8}{len(data):<10}`\n'.encode()+data
@@ -35,7 +46,7 @@ def make_deb(stage,out,arch):
 def build(arch,sdk):
  out=P/'build'/arch;out.mkdir(parents=True,exist_ok=True)
  common=['xcrun','--sdk','iphoneos','clang++','-target',arch+'-apple-ios15.0','-isysroot',sdk,'-std=c++17','-fobjc-arc','-fblocks','-fvisibility=hidden','-O2','-Werror','-Wno-deprecated-declarations']
- targets=[('FTClockFrontend',sorted(P.glob('src/*.mm')),['Foundation','UIKit','CoreFoundation','CoreGraphics','QuartzCore','CoreText','CoreMotion'],'-dynamiclib'),('FTClockBackboard',sorted(P.glob('backboard/*.mm')),['Foundation','CoreFoundation','QuartzCore','Metal'],'-dynamiclib'),('SBXClockPrefs',[P/'prefs/SBXClockPrefs.mm'],['Foundation','UIKit','CoreFoundation','CoreGraphics','QuartzCore'],'-bundle')]
+ targets=[('FTClockFrontend',sorted(P.glob('src/*.mm')),['Foundation','UIKit','CoreFoundation','CoreGraphics','QuartzCore','CoreText','CoreMotion'],'-dynamiclib'),('FTClockBackboard',sorted(P.glob('backboard/*.mm')),['Foundation','CoreFoundation','QuartzCore','Metal'],'-dynamiclib'),('ClockPrefs',[P/'prefs/ClockPrefs.mm'],['Foundation','UIKit','CoreFoundation','CoreGraphics','QuartzCore'],'-bundle')]
  products={}
  for name,sources,frameworks,kind in targets:
   f=out/(name+('.dylib' if kind=='-dynamiclib' else ''))
@@ -47,17 +58,17 @@ def build(arch,sdk):
  stage=out/'stage'
  if stage.exists():shutil.rmtree(stage)
  root=stage/('var/jb' if arch=='arm64' else '')
- libs=root/'Library/MobileSubstrate/DynamicLibraries';prefs=root/'Library/PreferenceBundles/SBXClockPrefs.bundle';entry=root/'Library/PreferenceLoader/Preferences'
+ libs=root/'Library/MobileSubstrate/DynamicLibraries';prefs=root/'Library/PreferenceBundles/ClockPrefs.bundle';entry=root/'Library/PreferenceLoader/Preferences'
  for d in [libs,prefs,entry]:d.mkdir(parents=True,exist_ok=True)
  for name in ['FTClockFrontend','FTClockBackboard']:
   shutil.copyfile(products[name],libs/(name+'.dylib'));shutil.copyfile(P/(name+'.plist'),libs/(name+'.plist'))
  shutil.copyfile(P/'resources/FTClockOriginal-SFAdaptiveSoftNumeric.ttf',libs/'FTClockOriginal-SFAdaptiveSoftNumeric.ttf')
- shutil.copyfile(products['SBXClockPrefs'],prefs/'SBXClockPrefs')
+ shutil.copyfile(products['ClockPrefs'],prefs/'ClockPrefs')
  for f in (P/'prefs').glob('*.plist'):shutil.copyfile(f,prefs/f.name)
  for f in (P/'prefs').glob('*.png'):shutil.copyfile(f,prefs/f.name)
- shutil.copyfile(P/'resources/SBXClockPrefs.plist',entry/'SBXClockPrefs.plist')
+ shutil.copyfile(P/'resources/ClockPrefs.plist',entry/'ClockPrefs.plist')
  dist=P/'dist';dist.mkdir(exist_ok=True)
- deb=dist/('com.ning.sbxclockstandalone_1.0.1_iphoneos-'+arch+'.deb');make_deb(stage,deb,arch)
+ deb=dist/('com.ning.clock_1.0.2_iphoneos-'+arch+'.deb');make_deb(stage,deb,arch)
  return {'file':deb.name,'size':deb.stat().st_size,'sha256':hashlib.sha256(deb.read_bytes()).hexdigest(),'arch':arch}
 if __name__=='__main__':
  a=argparse.ArgumentParser();a.add_argument('--arch',choices=['both','arm64','arm64e'],default='both');args=a.parse_args()

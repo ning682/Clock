@@ -1,10 +1,9 @@
-Package: com.ning.sbxclockstandalone
-Name: SBX 独立玻璃时钟
-Version: 1.0.1
+Package: com.ning.clock
+Name: Clock
+Version: 1.0.2
 Architecture: iphoneos-arm64e
 Maintainer: Ning
-Author: Ning&wkk
+Author: Ning
 Section: Tweaks
 Depends: mobilesubstrate, preferenceloader
-Conflicts: com.wkk.systembox, com.wkk.clockglass
-Description: Source reconstruction of SBX variable-font glass clock.
+Description: Independent source reconstruction of the Clock variable-font glass clock.

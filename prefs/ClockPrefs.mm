@@ -22,16 +22,16 @@
 - (void)refreshCellContentsWithSpecifier:(PSSpecifier *)specifier;
 @end
 
-static void SBXPLog(NSString *fmt, ...) { (void)fmt; }
+static void ClockPLog(NSString *fmt, ...) { (void)fmt; }
 @interface PSListController : UIViewController
 - (NSArray *)loadSpecifiersFromPlistName:(NSString *)name target:(id)target;
 - (id)readPreferenceValue:(PSSpecifier *)specifier;
 - (void)setPreferenceValue:(id)value specifier:(PSSpecifier *)specifier;
 - (void)reloadSpecifiers;
 @end
-@interface SBXClockListController : PSListController <UIColorPickerViewControllerDelegate>
+@interface ClockListController : PSListController <UIColorPickerViewControllerDelegate>
 @property(nonatomic) NSInteger pickerGradientIndex;
-- (NSString *)sbxSpecifierPlistName;
+- (NSString *)ningSpecifierPlistName;
 
 - (void)chooseGradientColor:(UIButton *)button;
 - (void)chooseCustomClockColor;
@@ -43,8 +43,8 @@ static void SBXPLog(NSString *fmt, ...) { (void)fmt; }
 #import "ClockSlider.inc"
 
 
-@implementation SBXClockListController
-- (NSString *)sbxSpecifierPlistName { return @"Clock"; }
+@implementation ClockListController
+- (NSString *)ningSpecifierPlistName { return @"Clock"; }
 
 // Original clock mode exclusivity (0xdc90), scoped to the two color switches.
 - (id)readPreferenceValue:(PSSpecifier *)specifier {

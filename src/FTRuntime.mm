@@ -5,19 +5,19 @@
 #import <math.h>
 #import <os/lock.h>
 
-static NSString * const FTDomain = @"com.ning.sbxclockstandalone";
+static NSString * const FTDomain = @"com.ning.clock";
 static NSDictionary *gFTPreferences;
 static NSDictionary *gFTDefaults;
 static os_unfair_lock gFTPreferenceLock = OS_UNFAIR_LOCK_INIT;
 
 static NSDictionary *FTLoadDefaults(void) {
-    NSBundle *bundle = [NSBundle bundleWithPath:@"/Library/PreferenceBundles/SBXClockPrefs.bundle"];
+    NSBundle *bundle = [NSBundle bundleWithPath:@"/Library/PreferenceBundles/ClockPrefs.bundle"];
     NSMutableArray<NSString *> *paths = [NSMutableArray array];
     if (bundle.bundlePath) [paths addObject:[bundle.bundlePath stringByAppendingPathComponent:@"Defaults.plist"]];
     Dl_info info = {};
     if (dladdr((const void *)&FTLoadDefaults, &info) && info.dli_fname) {
         NSString *dir = [[NSString stringWithUTF8String:info.dli_fname] stringByDeletingLastPathComponent];
-        [paths addObject:[[dir stringByAppendingPathComponent:@"../../PreferenceBundles/SBXClockPrefs.bundle/Defaults.plist"] stringByStandardizingPath]];
+        [paths addObject:[[dir stringByAppendingPathComponent:@"../../PreferenceBundles/ClockPrefs.bundle/Defaults.plist"] stringByStandardizingPath]];
     }
     for (NSString *path in paths) {
         NSDictionary *defaults = [NSDictionary dictionaryWithContentsOfFile:path];
@@ -66,8 +66,8 @@ void FTLog(NSString *format, ...) {
     va_end(args);
     NSString *line = [NSString stringWithFormat:@"[Feature/%@] %@\n", FTProcess(), message];
     // Per-app fallback is required on containerized processes; don't silently lose diagnostics.
-    FILE *file = fopen("/var/mobile/Library/Accessibility/sbxclock.log", "a");
-    if (!file) file = fopen([NSTemporaryDirectory() stringByAppendingPathComponent:@"sbxclock.log"].fileSystemRepresentation, "a");
+    FILE *file = fopen("/var/mobile/Library/Accessibility/clock.log", "a");
+    if (!file) file = fopen([NSTemporaryDirectory() stringByAppendingPathComponent:@"clock.log"].fileSystemRepresentation, "a");
     if (file) { fputs(line.UTF8String, file); fclose(file); }
 }
 
@@ -156,7 +156,7 @@ void FTInitializeRuntime(void) {
         gFTDefaults = [FTLoadDefaults() copy];
         FTReloadPreferences();
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, FTPreferenceChanged,
-                                        CFSTR("com.ning.sbxclockstandalone/ReloadPrefs"), NULL,
+                                        CFSTR("com.ning.clock/ReloadPrefs"), NULL,
                                         CFNotificationSuspensionBehaviorDeliverImmediately);
     });
 }
