@@ -67,6 +67,8 @@ def build(arch,sdk):
  for f in (P/'prefs').glob('*.plist'):shutil.copyfile(f,prefs/f.name)
  for f in (P/'prefs').glob('*.png'):shutil.copyfile(f,prefs/f.name)
  shutil.copyfile(P/'resources/ClockPrefs.plist',entry/'ClockPrefs.plist')
+ docs=root/'usr/share/doc/com.ning.clock';docs.mkdir(parents=True,exist_ok=True)
+ for name in ['Clock-Rim-LICENSE','Clock-Rim-NOTICE']:shutil.copyfile(P/'resources'/name,docs/name)
  dist=P/'dist';dist.mkdir(exist_ok=True)
  deb=dist/('com.ning.clock_1.0.2_iphoneos-'+arch+'.deb');make_deb(stage,deb,arch)
  return {'file':deb.name,'size':deb.stat().st_size,'sha256':hashlib.sha256(deb.read_bytes()).hexdigest(),'arch':arch}

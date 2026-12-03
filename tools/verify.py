@@ -57,5 +57,9 @@ def verify_deb(path,arch):
  expected.add(lib+'Clock-SFAdaptiveSoftNumeric.ttf')
  expected.update(pref+name for name in ['ClockPrefs','Clock.plist','Defaults.plist','Info.plist','icon.png','icon@2x.png','icon@3x.png'])
  expected.add(prefix+'Library/PreferenceLoader/Preferences/ClockPrefs.plist')
+ for name in ['Clock-Rim-LICENSE','Clock-Rim-NOTICE']:
+  doc_path=prefix+'usr/share/doc/com.ning.clock/'+name
+  expected.add(doc_path)
+  assert files[doc_path]==(Path(__file__).resolve().parents[1]/'resources'/name).read_bytes()
  assert set(files)==expected,('unexpected payload',set(files)^expected)
  print('PASS serialized package:',Path(path).name,len(files),'files',len(directories),'directories')

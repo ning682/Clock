@@ -1,4 +1,5 @@
 #import "FTClockState.h"
+#import "FTClockGlyphEffects.h"
 #import "FTRuntime.h"
 #import <math.h>
 #import <objc/message.h>
@@ -103,6 +104,8 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
 }
 
 @interface FTClockState ()
+@property(nonatomic,strong) FTClockGlyphEffects *glyphEffects;
+- (void)refreshGlyphEffects;
 - (void)applyPath:(CGPathRef)path valid:(BOOL)valid bounds:(CGRect)lineBounds
           source:(CGRect)source container:(UIView *)container canvas:(CGSize)canvas
      translation:(double)translation mode:(NSInteger)mode safeWhite:(BOOL)safeWhite
@@ -138,7 +141,19 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     return self.colorOverlayView && self.colorMaskLayer.path;
 }
  
+- (void)refreshGlyphEffects {
+    FTClockGlyphEffects *effects=self.glyphEffects;
+    if (!effects || self.applying) return;
+    UIView *container=self.renderContainer;
+    UIView *digit=self.pullBlurActive ? self.pullBlurView : self.glassView;
+    BOOL visible=container.window && digit && digit.superview==container && !digit.hidden &&
+                 digit.alpha>.01 && !self.colorOverlayView && [self nativeTimeNeedsHiding];
+    if (visible) [effects placeIn:container digitView:digit];
+    [effects refreshWithTrait:container.traitCollection visible:visible];
+}
+
 - (void)reassertNativeTimeHidden {
+    [self refreshGlyphEffects];
     if (![self nativeTimeNeedsHiding]) return;
     if (self.sourceLabel.alpha!=0.0) self.sourceLabel.alpha=0.0;
     UIView *visible=self.visibleSourceView;
@@ -165,6 +180,8 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
         self.visibleSourceView.layer.opacity=self.previousVisibleSourceLayerOpacity;
         self.applying=previous;
     }
+    [self.glyphEffects reset];
+    self.glyphEffects=nil;
     self.glassView.maskView=nil;
     [self.glassView removeFromSuperview];
     [self.pullBlurView removeFromSuperview];
@@ -204,6 +221,7 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     self.pullBlurView.hidden=!active;
     [container bringSubviewToFront:front];
     if (self.colorOverlayView.superview==container) [container bringSubviewToFront:self.colorOverlayView];
+    if (!self.applying) [self refreshGlyphEffects];
 }
 
  
@@ -272,6 +290,8 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
         label.alpha=self.previousLabelAlpha; label.hidden=self.previousLabelHidden;
         visible.hidden=self.previousVisibleSourceHidden; visible.alpha=self.previousVisibleSourceAlpha;
         visible.layer.opacity=self.previousVisibleSourceLayerOpacity;
+        [self.glyphEffects reset];
+        self.glyphEffects=nil;
         self.glassView.maskView=nil;
         [self.glassView removeFromSuperview]; [self.pullBlurView removeFromSuperview]; [self.colorOverlayView removeFromSuperview];
         self.glassView=nil; self.pullBlurView=nil; self.colorOverlayView=nil;
@@ -297,6 +317,9 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
             [self applyPath:path valid:valid bounds:lineBounds source:source container:container
                      canvas:canvas translation:translation mode:mode safeWhite:safeWhite reason:reason visible:visible];
             if (path) CGPathRelease(path);
+        } else {
+            [self.glyphEffects reset];
+            self.glyphEffects=nil;
         }
     }
     self.applying=NO;
@@ -371,8 +394,19 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     self.glyphMaskView.layer.bounds=self.glassView.bounds;
     self.glyphMaskView.layer.position=CGPointMake(CGRectGetMidX(self.glassView.bounds),CGRectGetMidY(self.glassView.bounds));
     self.glyphMaskLayer.frame=self.glyphMaskView.bounds;
+    if (mode || safeWhite || !valid) {
+        [self.glyphEffects reset];
+        self.glyphEffects=nil;
+    }
     if (valid) {
         CGPathRef transformed=FTClockCorePositionGlyph(path,lineBounds,source,canvas,translation);
+        if (!mode && !safeWhite && transformed) {
+            if (!self.glyphEffects) self.glyphEffects=[FTClockGlyphEffects new];
+            [self.glyphEffects setGlyphPath:transformed];
+        } else {
+            [self.glyphEffects reset];
+            self.glyphEffects=nil;
+        }
         self.glyphMaskLayer.path=transformed;
         self.renderedGlyphBottom=CGRectGetMaxY(CGPathGetBoundingBox(transformed));
         self.hasRenderedGlyph=YES;

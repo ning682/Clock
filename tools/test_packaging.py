@@ -50,6 +50,10 @@ def stage_fixture(stage, arch):
         if source.suffix in ('.plist', '.png'):
             shutil.copyfile(source, prefs / source.name)
     shutil.copyfile(P / 'resources/ClockPrefs.plist', entry / 'ClockPrefs.plist')
+    docs = root / 'usr/share/doc/com.ning.clock'
+    docs.mkdir(parents=True)
+    for name in ('Clock-Rim-LICENSE', 'Clock-Rim-NOTICE'):
+        shutil.copyfile(P / 'resources' / name, docs / name)
 
 
 class PackagingRegression(unittest.TestCase):

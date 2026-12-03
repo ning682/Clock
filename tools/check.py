@@ -1,5 +1,5 @@
 from pathlib import Path
-import subprocess,plistlib,hashlib,sys,json,os,ast,argparse
+import subprocess,plistlib,hashlib,sys,json,os,ast,argparse,tempfile
 parser=argparse.ArgumentParser(description='Clock source, resource and packaging checks')
 parser.add_argument('--static-only',action='store_true',help='Run source/resource/packaging checks without invoking the compiler; not a syntax pass')
 args=parser.parse_args()
@@ -37,6 +37,11 @@ subprocess.run([sys.executable,str(P/'tools/test_packaging.py')],check=True)
 if args.static_only:
  print('PASS: static source, font/Metal hashes, namespace, settings and native packaging regression; compiler NOT run',flush=True)
  sys.exit(0)
+# Exercise the production rasterizer as a temporary native C++ test program.
+with tempfile.TemporaryDirectory(prefix='clock-glyph-test-') as td:
+ exe=Path(td)/'glyph-test'
+ subprocess.run(['clang++','-std=c++17','-O2','-Wall','-Wextra','-Werror',str(P/'tools/test_glyph_raster.cpp'),'-o',str(exe)],check=True)
+ subprocess.run([str(exe)],check=True)
 sdk=os.environ.get('SDKROOT')
 if not sdk:
  sdk=subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-path'],text=True).strip() if sys.platform=='darwin' else '/opt/theos/sdks/iPhoneOS16.5.sdk'
