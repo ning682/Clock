@@ -1,26 +1,26 @@
 #pragma once
-#import "FTClockOriginal.h"
+#import "FTClockCore.h"
 #import "FTClockBackdrop.h"
 
-// Original loader and shared registries, implemented by FTClock.mm.
+ 
 BOOL FTClockHostEnabled(void);
 BOOL FTClockBackboardSafeMode(void);
 NSArray<UIView *> *FTClockObstacles(void);
 CGRect FTClockArtworkRectInView(UIView *container);
 void FTClockTrackMotion(void);
 BOOL FTClockPublishMask(CGPathRef path, CGSize size);
-FOUNDATION_EXPORT char FTClockOriginalFontKey;
+FOUNDATION_EXPORT char FTClockCoreFontKey;
 
 @interface FTClockState : NSObject
 @property(nonatomic,weak) UIView *host;
 @property(nonatomic,weak) UILabel *sourceLabel;
 @property(nonatomic,weak) UIView *visibleSourceView;
-@property(nonatomic,strong) UIFont *originalFont;
-@property(nonatomic) CGFloat originalLabelAlpha;
-@property(nonatomic) BOOL originalLabelHidden;
-@property(nonatomic) CGFloat originalVisibleSourceAlpha;
-@property(nonatomic) float originalVisibleSourceLayerOpacity;
-@property(nonatomic) BOOL originalVisibleSourceHidden;
+@property(nonatomic,strong) UIFont *previousFont;
+@property(nonatomic) CGFloat previousLabelAlpha;
+@property(nonatomic) BOOL previousLabelHidden;
+@property(nonatomic) CGFloat previousVisibleSourceAlpha;
+@property(nonatomic) float previousVisibleSourceLayerOpacity;
+@property(nonatomic) BOOL previousVisibleSourceHidden;
 @property(nonatomic,strong) FTClockBackdropView *glassView;
 @property(nonatomic,strong) UIView *pullBlurView;
 @property(nonatomic,strong) UIView *glyphMaskView;
@@ -30,7 +30,7 @@ FOUNDATION_EXPORT char FTClockOriginalFontKey;
 @property(nonatomic,strong) UIView *colorMaskView;
 @property(nonatomic,strong) CAShapeLayer *colorMaskLayer;
 @property(nonatomic,weak) UIView *renderContainer;
-@property(nonatomic) CGRect originalLabelFrame;
+@property(nonatomic) CGRect previousLabelFrame;
 @property(nonatomic) CGSize renderCanvasSize;
 @property(nonatomic) CGFloat renderedGlyphBottom;
 @property(nonatomic) BOOL hasRenderedGlyph;
@@ -56,6 +56,6 @@ FOUNDATION_EXPORT char FTClockOriginalFontKey;
 - (void)reassertNativeTimeHidden;
 - (void)restore;
 @end
-UIView *FTClockOriginalRenderContainer(UIView *host);
-UIView *FTClockOriginalVisibleSource(UILabel *source);
-UILabel *FTClockOriginalSelectSource(UIView *host);
+UIView *FTClockCoreRenderContainer(UIView *host);
+UIView *FTClockCoreVisibleSource(UILabel *source);
+UILabel *FTClockCoreSelectSource(UIView *host);

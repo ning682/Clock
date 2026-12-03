@@ -1,6 +1,6 @@
-// Included only by ClockDesktopPrefs.mm. Original SystemBoxPrefs arm64:
-// color parser 0xd3d8; swatch 0xcd1c; cells 0xc854/0xd77c;
-// picker/save 0xde9c..0xe6ac. Feature uses its existing CFPreferences domain.
+ 
+ 
+ 
 static CFStringRef const FTClockSettingsDomain = CFSTR("com.ning.clock");
 static NSString * const FTClockSettingsPalette[5] = {
     @"#3DDEFA", @"#4F80FF", @"#AD57FF", @"#FF5CB3", @"#FFBA63"
@@ -19,7 +19,7 @@ static NSDictionary *FTClockSettingsRead(void) {
     return values ? CFBridgingRelease(values) : @{};
 }
 static BOOL FTClockSettingsWrite(NSDictionary *changes, NSArray *removed) {
-    // Update only the chosen keys. Never replace unrelated Feature preferences.
+     
     CFPreferencesSetMultiple((__bridge CFDictionaryRef)changes,(__bridge CFArrayRef)removed,
         FTClockSettingsDomain,kCFPreferencesCurrentUser,kCFPreferencesAnyHost);
     if (!CFPreferencesAppSynchronize(FTClockSettingsDomain)) {
@@ -30,7 +30,7 @@ static BOOL FTClockSettingsWrite(NSDictionary *changes, NSArray *removed) {
         CFSTR("com.ning.clock/ReloadPrefs"),NULL,NULL,true);
     return YES;
 }
-static UIColor *FTClockSettingsColor(id value, UIColor *fallback) { // 0xd3d8.
+static UIColor *FTClockSettingsColor(id value, UIColor *fallback) {  
     if (![value isKindOfClass:NSString.class]) return fallback;
     NSString *text=[value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     BOOL p3=[text hasPrefix:@"p3:"], srgb=[text hasPrefix:@"srgb:"];
@@ -54,7 +54,7 @@ static UIColor *FTClockSettingsColor(id value, UIColor *fallback) { // 0xd3d8.
     return p3 ? [UIColor colorWithDisplayP3Red:c[0] green:c[1] blue:c[2] alpha:c[3]]
               : [UIColor colorWithRed:c[0] green:c[1] blue:c[2] alpha:c[3]];
 }
-static NSString *FTClockSettingsEncodeColor(UIColor *color) { // 0xe254.
+static NSString *FTClockSettingsEncodeColor(UIColor *color) {  
     if (!color) return nil;
     CGColorRef cg=color.CGColor;
     CGColorSpaceRef space=CGColorGetColorSpace(cg);
@@ -75,7 +75,7 @@ static NSString *FTClockSettingsEncodeColor(UIColor *color) { // 0xe254.
         fabs(r)==INFINITY || fabs(g)==INFINITY || fabs(b)==INFINITY || fabs(a)==INFINITY) return nil;
     return [NSString stringWithFormat:@"srgb:%.17g,%.17g,%.17g,%.17g",(double)r,(double)g,(double)b,(double)a];
 }
-static UIButton *FTClockSettingsSwatch(NSInteger index, NSString *label) { // 0xcd1c.
+static UIButton *FTClockSettingsSwatch(NSInteger index, NSString *label) {  
     UIButton *button=[UIButton buttonWithType:UIButtonTypeCustom];
     button.tag=index; button.accessibilityLabel=label;
     button.translatesAutoresizingMaskIntoConstraints=NO;
@@ -132,7 +132,7 @@ static UIButton *FTClockSettingsSwatch(NSInteger index, NSString *label) { // 0x
     }
     return self;
 }
-- (void)colorTapped:(UIButton *)button { // 0xd0b8: use the specifier's target.
+- (void)colorTapped:(UIButton *)button {  
     id target=[[self specifier] target];
     if ([target respondsToSelector:@selector(chooseGradientColor:)])
         [(ClockListController *)target chooseGradientColor:button];

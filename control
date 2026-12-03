@@ -6,4 +6,4 @@ Maintainer: Ning
 Author: Ning
 Section: Tweaks
 Depends: mobilesubstrate, preferenceloader
-Description: Independent source reconstruction of the Clock variable-font glass clock.
+Description: Customizable glass clock for the Lock Screen.

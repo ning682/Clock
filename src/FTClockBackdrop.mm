@@ -1,5 +1,5 @@
 #import "FTClockBackdrop.h"
-#import "FTClockOriginal.h"
+#import "FTClockCore.h"
 #import "FTRuntime.h"
 #import <CoreFoundation/CoreFoundation.h>
 #import <CoreMotion/CoreMotion.h>
@@ -14,12 +14,9 @@
 __asm__(".linker_option \"-framework\", \"CoreMotion\"");
 #endif
 
-// Clock-only notification; observers use this exported constant.
+ 
 NSString * const FTClockBackdropFilterDidAttachNotification = @"com.ning.clock/FilterDidAttach";
 
-// Only the fields consumed by this host are reproduced. Original table has
-// 29 records, stride 0x48, at 0x50818: type +8, prefix +16, blur +44,
-// specularOpacity +48. All floats below have the original binary32 values.
 struct FTClockBackdropHost {
     const char *suffix;
     const char *prefix;
@@ -73,8 +70,8 @@ static NSString *FTBackdropKey(NSInteger index, NSString *suffix) {
     return [[NSString stringWithUTF8String:FTBackdropHosts[index].prefix]
             stringByAppendingString:suffix];
 }
-// Unlike the font-number helper, 0x1795c accepts any object responding to
-// doubleValue. Preserve that distinction and keep original preference keys.
+ 
+ 
 static double FTBackdropNumber(id value, double fallback) {
     return [value respondsToSelector:@selector(doubleValue)] ? [value doubleValue] : fallback;
 }
@@ -87,7 +84,7 @@ static double FTBackdropMotionSensitivity;
 static double FTBackdropLoggedSensitivity = -1.;
 static char FTBackdropSpecularOverrideKey;
 
-// 0x1603c: this build always applies -pi/4 to visible intersecting views.
+ 
 static void FTBackdropApplyVisibleAngles(void) {
     if (!FTBackdropMotionViews.count) return;
     [CATransaction begin];
@@ -101,29 +98,29 @@ static void FTBackdropApplyVisibleAngles(void) {
     }
     [CATransaction commit];
 }
-static BOOL FTBackdropIsSpringBoard(void) { // 0x18d54
+static BOOL FTBackdropIsSpringBoard(void) {  
     return [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"];
 }
-static void FTBackdropUpdateMotionPreferences(void) { // 0x18dd4
+static void FTBackdropUpdateMotionPreferences(void) {  
     double old = FTBackdropMotionSensitivity;
     FTBackdropMotionSensitivity = 0.;
     if (FTBackdropLoggedSensitivity >= 0. && fabs(old) <= .01) return;
     FTBackdropLoggedSensitivity = 0.;
     FTLog(@"motion highlights prefs enabled=%d sensitivity=%.2f", 0, 0.);
 }
-static void FTBackdropUpdateMotionState(void) { // 0x18e30, no start-updates path
+static void FTBackdropUpdateMotionState(void) {  
     if (FTBackdropMotionObserverInstalled && FTBackdropIsSpringBoard()) {
         [FTBackdropMotionManager stopDeviceMotionUpdates];
         FTBackdropApplyVisibleAngles();
     }
 }
-// Feature owns the preference cache. The caller reloads it before these entry
-// points; the old plist cache invalidation must not reload the SystemBox domain.
-void FTClockBackdropReloadPreferences(void) { // 0x18e74
+ 
+ 
+void FTClockBackdropReloadPreferences(void) {  
     FTBackdropUpdateMotionPreferences();
     FTBackdropUpdateMotionState();
 }
-void FTClockBackdropReloadParameters(void) { // 0x18c10
+void FTClockBackdropReloadParameters(void) {  
     NSArray *views = FTBackdropViews.allObjects;
     FTLog(@"render parameters ready: refreshing %lu live filters", (unsigned long)views.count);
     [CATransaction begin];
@@ -132,16 +129,14 @@ void FTClockBackdropReloadParameters(void) { // 0x18c10
     [CATransaction commit];
 }
 static void FTBackdropParameterNotification(CFNotificationCenterRef center, void *observer,
-        CFStringRef name, const void *object, CFDictionaryRef info) { // 0x18bfc
+        CFStringRef name, const void *object, CFDictionaryRef info) {  
     dispatch_async(dispatch_get_main_queue(), ^{ FTClockBackdropReloadParameters(); });
 }
 static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, void *observer,
-        CFStringRef name, const void *object, CFDictionaryRef info) { // 0x18dc0
+        CFStringRef name, const void *object, CFDictionaryRef info) {  
     dispatch_async(dispatch_get_main_queue(), ^{ FTClockBackdropReloadPreferences(); });
 }
 
-// Source port of LGSettingsLowBlurView, 0x18e8c..0x19360. This is the original
-// separate gaussianBlur backdrop subview, not a replacement for the custom filter.
 @interface FTClockBackdropLowBlurView : UIView
 @property(nonatomic) double lgBlurRadius;
 - (void)lg_configure;
@@ -182,7 +177,7 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
         [filter setValue:@(_lgBlurRadius) forKey:@"inputRadius"];
         [filter setValue:@YES forKey:@"inputNormalizeEdges"];
         self.layer.filters = @[filter];
-    } @catch (__unused NSException *exception) { // original landing pad 0x1933c
+    } @catch (__unused NSException *exception) {  
     }
 }
 @end
@@ -215,23 +210,23 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
 @synthesize lgShapeCornerRadius = _lgShapeCornerRadius;
 @synthesize lgBackdropZoom = _lgBackdropZoom;
 
-+ (Class)layerClass { // 0x1657c
++ (Class)layerClass {  
     return NSClassFromString(@"CABackdropLayer") ?: CALayer.class;
 }
-- (NSString *)lgEffectiveFilterType { // 0x16278
-    // The nil/empty branch returns early, without dark/refresh/radius suffixes.
+- (NSString *)lgEffectiveFilterType {  
+     
     if (!_lgFilterType.length) return @"com.ning.clock.glass.refraction";
     NSString *type = _lgFilterType;
     NSInteger host = FTBackdropHostIndex(type);
     if (host != 16 && !CGRectIsEmpty(self.bounds)) {
         double width = CGRectGetWidth(self.bounds), height = CGRectGetHeight(self.bounds);
-        double dimension = width < height ? width : height; // fcmp/fcsel mi, 0x16364
+        double dimension = width < height ? width : height;  
         double radius = host == 24 ? _lgShapeCornerRadius : self.layer.cornerRadius;
         double ratio = dimension > 0. ? radius / dimension : 0.;
-        // 0x1645c is fmin (NaN propagates), then fmaxnm with zero.
+         
         ratio = isnan(ratio) ? 0. : fmax(fmin(ratio, .5), 0.);
         double scaled = ratio * 32.;
-        long long step = llround(scaled); // fcvtas at 0x16470, not truncation
+        long long step = llround(scaled);  
         if (_lastRadiusStep >= 0 && fabs(scaled - (double)_lastRadiusStep) < .75)
             step = _lastRadiusStep;
         _lastRadiusStep = step;
@@ -242,27 +237,27 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
     if (_parameterRefreshVariant) type = [type stringByAppendingString:@".refresh"];
     return type;
 }
-- (instancetype)initWithFrame:(CGRect)frame { // 0x165a8
+- (instancetype)initWithFrame:(CGRect)frame {  
     return [self initWithFrame:frame groupName:nil filterType:nil];
 }
-- (instancetype)initWithFrame:(CGRect)frame groupName:(NSString *)groupName { // 0x165b4
+- (instancetype)initWithFrame:(CGRect)frame groupName:(NSString *)groupName {  
     return [self initWithFrame:frame groupName:groupName filterType:nil];
 }
 - (instancetype)initWithFrame:(CGRect)frame groupName:(NSString *)groupName
-                  filterType:(NSString *)filterType { // 0x165bc
+                  filterType:(NSString *)filterType {  
     if ((self = [super initWithFrame:frame])) {
         _lastRadiusStep = -1;
         _appliedSpecularOpacity = -1.;
         _lgShapeRect = CGRectNull;
         _lgFilterType = [filterType copy];
         static unsigned int counter;
-        _lgId = __atomic_add_fetch(&counter, 1u, __ATOMIC_ACQ_REL); // ldaxr/stlxr
+        _lgId = __atomic_add_fetch(&counter, 1u, __ATOMIC_ACQ_REL);  
         if (groupName.length) {
             _lgGroupName = [groupName copy];
         } else {
             static uint32_t salt;
             static dispatch_once_t once;
-            dispatch_once(&once, ^{ salt = arc4random(); }); // 0x1690c
+            dispatch_once(&once, ^{ salt = arc4random(); });  
             _lgGroupName = [NSString stringWithFormat:@"com.ning.clock.glass.p%d.%08x.g%u",
                             getpid(), salt, _lgId];
         }
@@ -297,17 +292,17 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
     }
     return self;
 }
-- (void)dealloc { // 0x16928 + .cxx_destruct 0x18324
+- (void)dealloc {  
     [FTBackdropViews removeObject:self];
     [FTBackdropMotionViews removeObject:self];
-    // ARC emits .cxx_destruct for the strong ivars in reverse declaration order:
-    // filterType, nativeBlurView, edge, mask, gradient, groupName, as in original.
+     
+     
 }
-- (void)didMoveToWindow { // 0x16988
+- (void)didMoveToWindow {  
     [super didMoveToWindow];
     [self applyFilters];
 }
-- (void)traitCollectionDidChange:(UITraitCollection *)previous { // 0x169d0
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {  
     [super traitCollectionDidChange:previous];
     if (previous.userInterfaceStyle != self.traitCollection.userInterfaceStyle) {
         _filterAttached = NO;
@@ -315,10 +310,10 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
         [self updateSpecular];
     }
 }
-- (NSNumber *)lgSpecularEnabledOverride { // 0x16a88
+- (NSNumber *)lgSpecularEnabledOverride {  
     return objc_getAssociatedObject(self, &FTBackdropSpecularOverrideKey);
 }
-- (void)setLgSpecularEnabledOverride:(NSNumber *)value { // 0x16a94
+- (void)setLgSpecularEnabledOverride:(NSNumber *)value {  
     NSNumber *old = self.lgSpecularEnabledOverride;
     if (old != value && ![old isEqualToNumber:value]) {
         objc_setAssociatedObject(self, &FTBackdropSpecularOverrideKey,
@@ -326,12 +321,12 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
         [self updateSpecular];
     }
 }
-- (void)layoutSubviews { // 0x16b3c
+- (void)layoutSubviews {  
     [super layoutSubviews];
     [self applyFilters];
     [self updateSpecular];
 }
-- (void)updateNativeBlurOverlayWithRadius:(double)radius { // 0x16b8c
+- (void)updateNativeBlurOverlayWithRadius:(double)radius {  
     if (radius <= 0.) {
         [_nativeBlurView removeFromSuperview];
         _nativeBlurView = nil;
@@ -339,8 +334,8 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
         return;
     }
     if (!_nativeBlurView) {
-        // The original dynamically looked up LGSettingsLowBlurView. This class
-        // is the independent source translation above, never the original class.
+         
+         
         _nativeBlurView = [[FTClockBackdropLowBlurView alloc] initWithFrame:self.bounds];
         _nativeBlurView.userInteractionEnabled = NO;
         [self insertSubview:_nativeBlurView atIndex:0];
@@ -353,12 +348,12 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
     _nativeBlurView.clipsToBounds = YES;
     if (fabs(_nativeBlurRadius - radius) > .001) {
         @try { [_nativeBlurView setValue:@(radius) forKey:@"lgBlurRadius"]; }
-        @catch (__unused NSException *exception) {} // 0x16d9c
+        @catch (__unused NSException *exception) {}  
         _nativeBlurRadius = radius;
     }
     [CATransaction commit];
 }
-- (void)setLgShapeRect:(CGRect)rect { // 0x16da8
+- (void)setLgShapeRect:(CGRect)rect {  
     if (CGRectEqualToRect(_lgShapeRect, rect)) return;
     _lgShapeRect = rect;
     if (FTBackdropHostIndex(_lgFilterType) == 24) {
@@ -367,7 +362,7 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
     }
     [self updateSpecular];
 }
-- (void)setLgShapeCornerRadius:(double)radius { // 0x16ecc
+- (void)setLgShapeCornerRadius:(double)radius {  
     if (fabs(_lgShapeCornerRadius - radius) < .01) return;
     _lgShapeCornerRadius = radius;
     if (FTBackdropHostIndex(_lgFilterType) == 24) {
@@ -377,7 +372,7 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
     [self updateSpecular];
 }
 
-- (void)updateSpecular { // 0x16fb8..0x178d0
+- (void)updateSpecular {  
     if (CGRectIsEmpty(self.bounds)) return;
     CGRect rect;
     double corner;
@@ -400,7 +395,7 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
         id value = host == NSNotFound ? nil : FTPreference(FTBackdropKey(host, @".SpecularEnabled"), nil);
         enabled = [value isKindOfClass:NSNumber.class] ? [value boolValue] : YES;
     }
-    // Clock has no host-side border/gradient, even with an explicit override.
+     
     if (host == 16 || (!enabled && !_specularLayer)) return;
     if (!_edge) {
         _edge = [CAShapeLayer layer];
@@ -414,11 +409,11 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
         float fallback = FTBackdropHosts[host].specularOpacity;
         opacity = FTBackdropNumber(value, fallback > .001f ? (double)fallback : .35);
     }
-    // fminnm, then fmaxnm (0x173c0 onwards): NaN becomes 1, not 0.
+     
     opacity = fmax(fmin(opacity, 1.), 0.);
     if (!_specularLayer) {
         _specularLayer = [CAGradientLayer layer];
-        // NSConstantArray 0x52f70 -> objects at 0x52e40.
+         
         _specularLayer.locations = @[@0., @.12, @.34, @.66, @.88, @1.];
         _specularMask = [CAShapeLayer layer];
         _specularMask.backgroundColor = UIColor.clearColor.CGColor;
@@ -457,14 +452,14 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
     [CATransaction commit];
     [self applySpecularAngle:-0.7853981633974483];
 }
-- (void)applySpecularAngle:(double)angle { // 0x178d4; __sincos_stret = {sin,cos}
+- (void)applySpecularAngle:(double)angle {  
     if (!_specularLayer) return;
     double x = cos(angle) * .5, y = sin(angle) * .5;
     _specularLayer.startPoint = CGPointMake(x + .5, y + .5);
     _specularLayer.endPoint = CGPointMake(.5 - x, .5 - y);
 }
 
-- (void)applyFilters { // 0x1795c; original ObjC exception pads 0x18080..0x18140
+- (void)applyFilters {  
     CALayer *layer = self.layer;
     @try {
         Class backdropClass = NSClassFromString(@"CABackdropLayer");
@@ -490,7 +485,7 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
             scale = .75;
             if (area > 1.) {
                 double quality = FTBackdropNumber(FTPreference(@"Global.Quality", nil), 1.);
-                if (!isfinite(quality)) quality = 1.; // fccmp/fcsel at 0x17bc4
+                if (!isfinite(quality)) quality = 1.;  
                 quality = fmin(fmax(quality, .1), 1.);
                 scale = fmin(fmax(sqrt(quality * 8000. / area), .25), .75);
             }
@@ -498,10 +493,10 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
         double zoom = _lgBackdropZoom > 0. ? _lgBackdropZoom : 1.;
         if ((fabs(zoom - 1.) > .001 || _appliedBackdropZoom > 0.) &&
             fabs(zoom - _appliedBackdropZoom) > .001) {
-            // Written before KVC; failure does not roll this field back.
+             
             _appliedBackdropZoom = zoom;
             @try { [layer setValue:@(zoom) forKey:@"zoom"]; }
-            @catch (__unused NSException *exception) {} // 0x1808c
+            @catch (__unused NSException *exception) {}  
             id readback = [layer valueForKey:@"zoom"];
             FTLog(@"glass#%u zoom type=%@ want=%.3f readback=%@", _lgId,
                   _lgFilterType ?: @"", zoom, readback ?: @"<nil>");
@@ -526,7 +521,7 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
         if (_filterAttached && filters.count == 1) {
             NSString *currentType = nil;
             @try { currentType = [filters.firstObject valueForKey:@"type"]; }
-            @catch (__unused NSException *exception) {} // 0x180a8
+            @catch (__unused NSException *exception) {}  
             if ([currentType isEqualToString:effective]) return;
         }
         if (!filterClass) {
@@ -537,12 +532,12 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
                       NSSelectorFromString(@"filterWithType:"), effective);
         if (!filter) {
             FTLog(@"glass#%u filterWithType=nil (not registered yet?)", _lgId);
-            return; // Do not claim an attachment or install a visual substitute.
+            return;  
         }
-        // Same protocol as the Feature-owned backboard component.
+         
         if (access("/var/mobile/Library/Accessibility/clock-gaussian-identity-state.bin", F_OK) == 0) {
             @try { [filter setValue:@1.0 forKey:@"inputRadius"]; }
-            @catch (__unused NSException *exception) {} // 0x18080
+            @catch (__unused NSException *exception) {}  
         }
         layer.filters = @[filter];
         _filterAttached = YES;
@@ -552,7 +547,7 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
         FTLog(@"[LGSB] applyFilters exception: %@", exception.reason);
     }
 }
-- (void)reapplyFilterForParameterReload { // 0x181d0
+- (void)reapplyFilterForParameterReload {  
     _parameterRefreshVariant = !_parameterRefreshVariant;
     _appliedScale = -1.;
     _filterAttached = NO;
@@ -561,13 +556,13 @@ static void FTBackdropPreferenceNotification(CFNotificationCenterRef center, voi
     [self.layer setNeedsDisplay];
     [_specularLayer setNeedsDisplay];
 }
-- (void)lgInvalidateFilterContents { // 0x18254
+- (void)lgInvalidateFilterContents {  
     _parameterRefreshVariant = !_parameterRefreshVariant;
     _filterAttached = NO;
     [self applyFilters];
     [self.layer setNeedsDisplay];
 }
-- (BOOL)lgFilterAttached { return _filterAttached; } // 0x182b0
-// Synthesized copy filterType / struct getter / corner getter / zoom getter-setter
-// reproduce 0x182c0..0x18320. In particular neither simple setter reapplies filters.
+- (BOOL)lgFilterAttached { return _filterAttached; }  
+ 
+ 
 @end

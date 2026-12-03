@@ -24,10 +24,10 @@ static_assert(offsetof(FTClockMaskSharedHeader,generation)==0x18, "mask generati
 static_assert(offsetof(FTClockMaskSharedHeader,payloadBytes)==0x28, "mask payload");
 static_assert(offsetof(FTClockMaskSharedHeader,pixelsPerPoint)==0x30, "mask scale");
 
-static const char kOriginalMetal[] =
-#include "FTClockGlassSource.inc"
+static const char kClockShader[] =
+#include "FTClockShader.inc"
 ;
-static_assert(sizeof(kOriginalMetal)-1 == 18619, "exact original Metal bytes");
+static_assert(sizeof(kClockShader)-1 == 18619, "exact previous Metal bytes");
 
 namespace {
 FTClockRendererBindings gBindings{};
@@ -72,7 +72,7 @@ id ReadObject(const void *base, ptrdiff_t offset) {
     return (__bridge id)Read<void *>(base, offset);
 }
 
-// 0xb4e4 / 0xb58c. Four uint16 lanes map [0,65535] to [-0.5,1.5].
+ 
 bool ReadShape(unsigned which, FTClockFloat2 &origin, FTClockFloat2 &size) {
     if (which > 1) return false;
     Lock guard(&gShapeLock);
@@ -97,8 +97,6 @@ bool ReadShape(unsigned which, FTClockFloat2 &origin, FTClockFloat2 &size) {
     return size.x > 0.0f && size.y > 0.0f;
 }
 
-// Mirrors 0x9e30..0x9ed8 then 0x9d78..0x9e0c; buffer is a CPU template,
-// never bound to the encoder. setFragmentBytes uploads the stack copy instead.
 bool CopyUniformTemplate(id<MTLDevice> device, NSUInteger width, NSUInteger height,
                          FTClockUniforms &out) {
     Lock guard(&gUniformLock);
@@ -106,7 +104,7 @@ bool CopyUniformTemplate(id<MTLDevice> device, NSUInteger width, NSUInteger heig
         gUniformBuffer = [device newBufferWithLength:0xb0 options:0];
         if (!gUniformBuffer) return false;
         auto *u = static_cast<FTClockUniforms *>(gUniformBuffer.contents);
-        memset(u, 0, sizeof(*u)); // padding is not read by MSL
+        memset(u, 0, sizeof(*u));  
         u->screenResolution = {750.0f, 1334.0f};
         u->glassThickness = 18.0f;
         u->refractionScale = 2.6f;
@@ -121,19 +119,19 @@ bool CopyUniformTemplate(id<MTLDevice> device, NSUInteger width, NSUInteger heig
         u->borderWidthPixels = 2.0f;
     }
     auto *u = static_cast<FTClockUniforms *>(gUniformBuffer.contents);
-    // Original UCVTF .2D then FCVTN .2S, not directly uint64 -> float.
+     
     FTClockFloat2 dims = {float(double(width)), float(double(height))};
     u->resolution = dims;
     u->outputResolution = dims;
     u->wallpaperResolution = dims;
     u->lensOrigin = {0.0f, 0.0f};
-    u->radius = fminf(dims.x, dims.y) * 0x1.04a79p-3f; // bits 0x3e0253c8
+    u->radius = fminf(dims.x, dims.y) * 0x1.04a79p-3f;  
     u->bezelWidth = 34.0f;
     memcpy(&out, u, sizeof(out));
     return true;
 }
 
-// The internal NSData prefix really is packed and 0x1c bytes, generation+0x14.
+ 
 struct __attribute__((packed)) MaskSnapshotHeader {
     uint32_t magic, width, height;
     float pixelsPerPoint, bezelWidthPoints;
@@ -185,7 +183,7 @@ void UpdateMaskSnapshot() {
         break;
     }
 }
-} // namespace
+}  
 
 FTClockRendererLayout FTClockRenderLayoutForOS(unsigned major, ptrdiff_t commandBufferOffset) {
     FTClockRendererLayout l;
@@ -199,13 +197,13 @@ FTClockRendererLayout FTClockRenderLayoutForOS(unsigned major, ptrdiff_t command
 
 bool FTClockRenderConfigure(const FTClockRendererBindings *bindings) {
     if (!bindings || !bindings->copyResolvedHost ||
-        (!bindings->originalRender13 && !bindings->originalRender14) ||
+        (!bindings->previousRender13 && !bindings->previousRender14) ||
         !bindings->stopEncoders || bindings->layout.filterAtomOffset < 0 ||
         bindings->layout.sourceTextureOffset < 0 ||
         bindings->layout.destinationTextureOffset < 0 ||
         bindings->layout.contextDestinationOffset < 0) return false;
-    // Original permits registration with an unresolved command-buffer offset;
-    // Render() exits before touching the context in that case.
+     
+     
     gBindings = *bindings;
     gPipelines = [NSMutableDictionary dictionary];
     gConfigured = true;
@@ -215,8 +213,8 @@ bool FTClockRenderConfigure(const FTClockRendererBindings *bindings) {
 bool FTClockRenderEnsureLibrary(id<MTLDevice> device) {
     Lock guard(&gLibraryLock);
     if (!gLibraryAttempted) {
-        gLibraryAttempted = true; // failed compile is not retried by original
-        NSString *source = [NSString stringWithUTF8String:kOriginalMetal];
+        gLibraryAttempted = true;  
+        NSString *source = [NSString stringWithUTF8String:kClockShader];
         NSError *error = nil;
         gLibrary = [device newLibraryWithSource:source options:nil error:&error];
         if (!gLibrary) LogError(@"Metal compile failed", error);
@@ -228,7 +226,7 @@ bool FTClockRenderEnsureLibrary(id<MTLDevice> device) {
 id<MTLRenderPipelineState> FTClockRenderPipeline(id<MTLDevice> device, MTLPixelFormat format) {
     if (!FTClockRenderEnsureLibrary(device)) return nil;
     Lock guard(&gLibraryLock);
-    if (!gPipelines) return nil; // original map is allocated by constructor
+    if (!gPipelines) return nil;  
     id<MTLRenderPipelineState> pipeline = gPipelines[@(format)];
     if (pipeline) return pipeline;
     id<MTLFunction> vertex = [gLibrary newFunctionWithName:@"liquidGlassVertex"];
@@ -237,7 +235,7 @@ id<MTLRenderPipelineState> FTClockRenderPipeline(id<MTLDevice> device, MTLPixelF
     descriptor.vertexFunction = vertex;
     descriptor.fragmentFunction = fragment;
     descriptor.colorAttachments[0].pixelFormat = format;
-    // Other descriptor settings retain Metal's defaults, including no blending.
+     
     NSError *error = nil;
     pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
     if (pipeline) gPipelines[@(format)] = pipeline;
@@ -266,7 +264,7 @@ id<MTLTexture> FTClockRenderMaskTexture(id<MTLDevice> device,
             gMaskTexture = texture;
             gUploadedGeneration = gMaskGeneration;
         }
-        // If allocation fails, the old texture is returned, exactly as original.
+         
     }
     return gMaskTexture;
 }
@@ -285,21 +283,21 @@ struct RenderCall {
 };
 
 void RunStock(const RenderCall &a) {
-    if (a.legacy && gBindings.originalRender14) {
-        gBindings.originalRender14(a.self,a.filter,a.opaque2,a.context,a.opacity,
+    if (a.legacy && gBindings.previousRender14) {
+        gBindings.previousRender14(a.self,a.filter,a.opaque2,a.context,a.opacity,
             a.surface,0.0f,a.opaqueD2,a.tail0,a.tail1,a.tail2);
-    } else if (gBindings.originalRender13) {
-        gBindings.originalRender13(a.self,a.filter,a.opaque2,a.context,a.opacity,
+    } else if (gBindings.previousRender13) {
+        gBindings.previousRender13(a.self,a.filter,a.opaque2,a.context,a.opacity,
             a.surface,0.0f,a.flags,a.tail0,a.tail1,a.tail2);
     }
 }
 
-// 0x9ff4..0xa594: every geometry branch of the real render function.
+ 
 id<MTLTexture> ApplyHost(FTClockUniforms &u, const FTClockResolvedHost &resolved,
                           float scale, id<MTLDevice> device) {
     const FTClockHostParameters &h = resolved.parameters;
     float shortest = fminf(u.resolution.x, u.resolution.y);
-    float factor = fmaxf(scale + scale, 0.1f); // FMAXNM, not NaN-propagating max
+    float factor = fmaxf(scale + scale, 0.1f);  
     u.radius = shortest * h.radiusRatio;
     u.bezelWidth = fminf(factor * h.bezelWidth, shortest * 0.5f);
     u.glassThickness = h.glassThickness;
@@ -379,14 +377,14 @@ id<MTLTexture> ApplyHost(FTClockUniforms &u, const FTClockResolvedHost &resolved
 }
 
 bool DimensionMatches(NSUInteger source, NSUInteger destination) {
-    // 0xa724..0xa778: allow CA padding +64 and cropping -8, independently.
+     
     return destination >= source ? destination - source <= 64 : source - destination <= 8;
 }
 
 void Render(const RenderCall &a) {
     if (!gConfigured) { Log("renderer bindings unavailable"); return; }
     const FTClockRendererLayout &layout = gBindings.layout;
-    // Original exits before stock if any of these resources are unavailable.
+     
     if (layout.commandBufferOffset < 0 || layout.sourceTextureOffset < 0) return;
     id<MTLCommandBuffer> initialCommand = ReadObject(a.context, layout.commandBufferOffset);
     id<MTLTexture> source = ReadObject(a.surface, layout.sourceTextureOffset);
@@ -405,7 +403,7 @@ void Render(const RenderCall &a) {
         return;
     }
     id<MTLTexture> mask = ApplyHost(uniforms, host, a.scale, device);
-    // Original scale=0 stock pass prepares the CA-owned destination surface.
+     
     RunStock(a);
     if (layout.contextDestinationOffset < 0 || layout.destinationTextureOffset < 0) return;
     void *destinationSurface = Read<void *>(a.context, layout.contextDestinationOffset);
@@ -422,15 +420,15 @@ void Render(const RenderCall &a) {
     uniforms.outputResolution = {float(destination.width), float(destination.height)};
     if (!gBindings.stopEncoders) { Log("null stopEncoders; kept stock pass"); return; }
     gBindings.stopEncoders(a.context);
-    // stopEncoders can change the context's command buffer. Do not reuse above.
+     
     command = ReadObject(a.context, layout.commandBufferOffset);
     if (!command) { Log("command buffer unavailable after stopEncoders"); return; }
     id<MTLRenderPipelineState> pipeline = FTClockRenderPipeline(device, destination.pixelFormat);
     if (!pipeline) { Log("no render pipeline; kept stock pass"); return; }
     MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
     pass.colorAttachments[0].texture = destination;
-    pass.colorAttachments[0].loadAction = MTLLoadActionDontCare; // 0
-    pass.colorAttachments[0].storeAction = MTLStoreActionStore; // 1
+    pass.colorAttachments[0].loadAction = MTLLoadActionDontCare;  
+    pass.colorAttachments[0].storeAction = MTLStoreActionStore;  
     id<MTLRenderCommandEncoder> encoder = [command renderCommandEncoderWithDescriptor:pass];
     if (!encoder) { Log("nil render encoder"); return; }
     [encoder setRenderPipelineState:pipeline];
@@ -439,10 +437,10 @@ void Render(const RenderCall &a) {
     [encoder setFragmentBytes:&uniforms length:0xb0 atIndex:0];
     [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     [encoder endEncoding];
-    // Command buffer belongs to CA; original does not commit/wait or allocate
-    // a destination, copy back pixels, bind vertex buffers, or dispatch compute.
+     
+     
 }
-} // namespace
+}  
 
 void FTClockRender13(void *self, void *filter, uintptr_t opaque2, void *context,
                      float opacity, void *surface, float scale, uintptr_t flags,
@@ -454,13 +452,13 @@ void FTClockRender13(void *self, void *filter, uintptr_t opaque2, void *context,
 void FTClockRender14(void *self, void *filter, uintptr_t opaque2, void *context,
                      float opacity, void *surface, float scale, double opaqueD2,
                      uintptr_t opaque5, uintptr_t opaque6, uintptr_t opaque7) {
-    // Replaces 0xaf5c/0xafe0 TLS bridge without recursive hook dispatch.
+     
     Render({self,filter,opaque2,context,opacity,surface,scale,0,
             opaque5,opaque6,opaque7,true,opaqueD2});
 }
 
 void FTClockRenderShutdown(void) {
-    // Caller must have removed/quiesced hook calls before teardown.
+     
     gConfigured = false;
     gUniformBuffer = nil;
     gLibrary = nil;
@@ -470,8 +468,8 @@ void FTClockRenderShutdown(void) {
     if (gMaskMapping != MAP_FAILED) munmap(gMaskMapping,gMaskMappingSize);
     gMaskMapping = MAP_FAILED;
     gMaskMappingSize = 0;
-    // Original also releases resources on image unload; this explicit API
-    // additionally supports a later configure in this independent component.
+     
+     
     gLibraryAttempted = false;
     gMaskWidth = gMaskHeight = 0;
     gMaskGeneration = gUploadedGeneration = 0;

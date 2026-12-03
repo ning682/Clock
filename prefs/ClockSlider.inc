@@ -1,4 +1,4 @@
-// Standalone settings adaptation; not a claim of original UI pixel parity.
+ 
 @interface ClockSliderCell : PSTableCell
 @property(nonatomic,strong) UISlider *slider;
 @property(nonatomic,strong) UILabel *caption;

@@ -62,7 +62,7 @@ def build(arch,sdk):
  for d in [libs,prefs,entry]:d.mkdir(parents=True,exist_ok=True)
  for name in ['FTClockFrontend','FTClockBackboard']:
   shutil.copyfile(products[name],libs/(name+'.dylib'));shutil.copyfile(P/(name+'.plist'),libs/(name+'.plist'))
- shutil.copyfile(P/'resources/FTClockOriginal-SFAdaptiveSoftNumeric.ttf',libs/'FTClockOriginal-SFAdaptiveSoftNumeric.ttf')
+ shutil.copyfile(P/'resources/Clock-SFAdaptiveSoftNumeric.ttf',libs/'Clock-SFAdaptiveSoftNumeric.ttf')
  shutil.copyfile(products['ClockPrefs'],prefs/'ClockPrefs')
  for f in (P/'prefs').glob('*.plist'):shutil.copyfile(f,prefs/f.name)
  for f in (P/'prefs').glob('*.png'):shutil.copyfile(f,prefs/f.name)

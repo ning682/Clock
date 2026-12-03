@@ -10,7 +10,7 @@
 #import <math.h>
 #import <string.h>
 
-char FTClockOriginalFontKey;
+char FTClockCoreFontKey;
 static char StateKey, VisualAlphaKey, ListPendingKey, ListApplyingKey, ListTimeKey, ListFrameKey, SubtitleFrameKey;
 static NSHashTable<FTClockState *> *States;
 static NSHashTable<UIView *> *Obstacles;
@@ -42,7 +42,7 @@ static UIView *HostAncestor(UIView *view) {
     for (view=view.superview;view;view=view.superview) if (Host(view)) return view;
     return nil;
 }
-static UIView *Find(UIView *root,NSString *name) { // original 0x141cc, depth first.
+static UIView *Find(UIView *root,NSString *name) {  
     if (Exact(root,name)) return root;
     for (UIView *view in root.subviews) { UIView *found=Find(view,name); if (found) return found; }
     return nil;
@@ -51,7 +51,7 @@ static id Get(id obj,const char *name) {
     SEL selector=sel_registerName(name);
     return [obj respondsToSelector:selector] ? ((id(*)(id,SEL))objc_msgSend)(obj,selector) : nil;
 }
-static FTClockState *State(UIView *host,BOOL create) { // 0x12da8.
+static FTClockState *State(UIView *host,BOOL create) {  
     if (!Host(host)) return nil;
     FTClockState *state=objc_getAssociatedObject(host,&StateKey);
     if (!state && create) {
@@ -69,7 +69,7 @@ static FTClockState *State(UIView *host,BOOL create) { // 0x12da8.
 @end
 @implementation FTClockMotion
 + (instancetype)shared { static FTClockMotion *motion; static dispatch_once_t once; dispatch_once(&once,^{motion=[self new];}); return motion; }
-- (instancetype)init { // 0x8ee4.
+- (instancetype)init {  
     if ((self=[super init])) {
         _displayLink=[CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
         _displayLink.preferredFramesPerSecond=UIScreen.mainScreen.maximumFramesPerSecond;
@@ -97,7 +97,7 @@ static void HostLayout(UIView *host) {
     if (FTClockHostEnabled()) { FTClockState *state=State(host,YES); if (!state.glassView) [state scheduleApply:@"layout"]; FTClockTrackMotion(); }
 }
 static void HostHide(UIView *host) { if (FTClockHostEnabled() && host.window) [State(host,NO) reassertNativeTimeHidden]; }
-// 0x19364: 32-byte guard / magic / version / flag / boot epoch.
+ 
 static BOOL ReadSafeMode(void) {
     NSData *data=[NSData dataWithContentsOfFile:@FT_CLOCK_GUARD_PATH];
     if (data.length!=32) return NO;
@@ -126,7 +126,7 @@ static uint64_t PackComponent(double value) {
     normalized=fminf(fmaxf(normalized,0.0f),1.0f);
     return (uint64_t)fmaf(normalized,65535.0f,.5f);
 }
-static void PublishArtwork(UIView *view) { // 0x12434.
+static void PublishArtwork(UIView *view) {  
     if (!CoverArtwork(view)) return;
     UIWindow *window=view.window;
     UIImageView *image=nil;
@@ -168,35 +168,35 @@ static UIFont *AttributedFont(UILabel *label) {
     return [text attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL] ?:
            [text attribute:(__bridge NSString *)kCTFontAttributeName atIndex:0 effectiveRange:NULL];
 }
-static BOOL Subtitle(UIView *view) { // 0x14a74.
+static BOOL Subtitle(UIView *view) {  
     if (![view isKindOfClass:UILabel.class]) return NO;
     for (view=view.superview;view;view=view.superview)
         if (Exact(view,@"SBFLockScreenDateSubtitleDateView") || Exact(view,@"CSProminentSubtitleDateView")) return YES;
     return NO;
 }
-static void CaptureFont(UILabel *label,UIFont *supplied) { // 0x14368.
+static void CaptureFont(UILabel *label,UIFont *supplied) {  
     UIView *host=HostAncestor(label); if (!host || !FTClockHostEnabled()) return;
     UIFont *font=supplied ?: AttributedFont(label) ?: label.font;
     FTClockState *state=State(host,YES);
     if (!state.applying && font && ![font.fontName containsString:@"SFAdaptiveSoftNumeric"]) {
-        state.originalFont=font;
-        objc_setAssociatedObject(label,&FTClockOriginalFontKey,font,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        state.previousFont=font;
+        objc_setAssociatedObject(label,&FTClockCoreFontKey,font,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
-static void TextChanged(UILabel *label) { // 0x14b74.
+static void TextChanged(UILabel *label) {  
     UIView *host=HostAncestor(label); if (!host || !FTClockHostEnabled()) return;
     FTClockState *state=State(host,YES);
     if (!state.applying) { CaptureFont(label,nil); [state scheduleApply:@"text"]; }
     else [state scheduleApply:@"text-after-apply"];
 }
-static CGFloat NativeAlpha(UIView *view,CGFloat alpha) { // 0x1523c.
+static CGFloat NativeAlpha(UIView *view,CGFloat alpha) {  
     if (alpha<=0.0 || !FTClockHostEnabled()) return alpha;
     FTClockState *state=State(HostAncestor(view),NO);
     if ([state nativeTimeNeedsHiding] && (view==state.sourceLabel || view==state.visibleSourceView)) return 0.0;
     return alpha;
 }
 static BOOL SectionToggle(UIView *view) { return Exact(view,@"NCToggleControl") && Ancestor(view.superview,@"NCNotificationListSectionHeaderView"); }
-static BOOL ToggleChild(UIView *view) { // 0x15128: at most five ancestors.
+static BOOL ToggleChild(UIView *view) {  
     NSUInteger depth=0;
     for (view=view.superview;view;view=view.superview,depth++) {
         if (Exact(view,@"NCToggleControl")) return SectionToggle(view);
@@ -204,14 +204,14 @@ static BOOL ToggleChild(UIView *view) { // 0x15128: at most five ancestors.
     }
     return NO;
 }
-static CGFloat VisualAlpha(UIView *view,CGFloat alpha,BOOL affected) { // 0x15368.
+static CGFloat VisualAlpha(UIView *view,CGFloat alpha,BOOL affected) {  
     if (affected && PrefBool(@"Clock.HideNotificationCenterVisuals",YES)) {
         if (alpha>.01) { objc_setAssociatedObject(view,&VisualAlphaKey,@(alpha),OBJC_ASSOCIATION_RETAIN_NONATOMIC); [Visuals addObject:view]; }
         return 0.0;
     }
     return alpha;
 }
-static void HideVisual(UIView *view) { // 0x13ac8.
+static void HideVisual(UIView *view) {  
     if (!view) return;
     NSNumber *saved=objc_getAssociatedObject(view,&VisualAlphaKey);
     if (!PrefBool(@"Clock.HideNotificationCenterVisuals",YES)) {
@@ -222,19 +222,19 @@ static void HideVisual(UIView *view) { // 0x13ac8.
     }
 }
 
-static UIView *PropertyView(UIView *view,const char *selector,NSString *name) { // 0x13d18.
+static UIView *PropertyView(UIView *view,const char *selector,NSString *name) {  
     id value=Get(view,selector);
     if ([value isKindOfClass:UIView.class]) return value;
     for (UIView *child in view.subviews) if (Exact(child,name)) return child;
     return nil;
 }
-static void RefreshHeader(UIView *view) { // 0x13030.
+static void RefreshHeader(UIView *view) {  
     if (!Ancestor(view.superview,@"NCNotificationListSectionHeaderView")) return;
     id title=Get(view,"titleLabel"); if ([title isKindOfClass:UIView.class]) HideVisual(title);
     for (UIView *child in view.subviews)
         if ([child isKindOfClass:UILabel.class] || Exact(child,@"SBUILegibilityLabel")) HideVisual(child);
 }
-static void RefreshToggle(UIView *view) { // 0x13228.
+static void RefreshToggle(UIView *view) {  
     if (!SectionToggle(view)) return;
     HideVisual(PropertyView(view,"backgroundMaterialView",@"MTMaterialView"));
     HideVisual(PropertyView(view,"glyphView",@"UIImageView"));
@@ -243,11 +243,11 @@ static void RefreshToggle(UIView *view) { // 0x13228.
         if ([child isKindOfClass:UIImageView.class] || [child isKindOfClass:UILabel.class] ||
             (material && [child isKindOfClass:material])) HideVisual(child);
 }
-static void RefreshSection(UIView *view) { // 0x15734.
+static void RefreshSection(UIView *view) {  
     if (!Exact(view,@"NCNotificationListSectionHeaderView")) return;
     RefreshHeader(Get(view,"headerTitleView")); RefreshToggle(Get(view,"clearButton"));
 }
-static void QueueSection(UIView *view) { // 0x15808/0x15894.
+static void QueueSection(UIView *view) {  
     __weak UIView *weakView=view;
     dispatch_async(dispatch_get_main_queue(), ^{
         UIView *view=weakView; if (!view.window) return;
@@ -255,7 +255,7 @@ static void QueueSection(UIView *view) { // 0x15808/0x15894.
         else if (Exact(view,@"NCToggleControl")) RefreshToggle(view);
     });
 }
-static CGRect LegacyListFrame(UIView *view,CGRect frame) { // 0x13670, asm verified.
+static CGRect LegacyListFrame(UIView *view,CGRect frame) {  
     if (!view.window || Modern() || !FTClockHostEnabled()) return frame;
     Class list=NSClassFromString(@"NCNotificationListView");
     if (list && [view.superview isKindOfClass:list]) return frame;
@@ -270,7 +270,7 @@ static CGRect LegacyListFrame(UIView *view,CGRect frame) { // 0x13670, asm verif
     }
     return frame;
 }
-static void QueueLegacyList(UIView *view) { // 0x12f28/0x1340c, original 1/15s gate.
+static void QueueLegacyList(UIView *view) {  
     if (!view.window || Modern() || [objc_getAssociatedObject(view,&ListPendingKey) boolValue]) return;
     objc_setAssociatedObject(view,&ListPendingKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -288,7 +288,7 @@ static void QueueLegacyList(UIView *view) { // 0x12f28/0x1340c, original 1/15s g
         }
     });
 }
-static void LegacySubtitle(UIView *host) { // 0x13ed4.
+static void LegacySubtitle(UIView *host) {  
     if (!Exact(host,@"SBFLockScreenDateView") || !host.superview) return;
     UIView *subtitle=Find(host,@"SBFLockScreenDateSubtitleDateView");
     if (!subtitle.superview) return;
@@ -303,13 +303,13 @@ static void LegacySubtitle(UIView *host) { // 0x13ed4.
         host.clipsToBounds=NO; host.layer.masksToBounds=NO;
         CGRect source=[container convertRect:host.bounds fromView:host];
         CGRect rect=[container convertRect:subtitle.frame fromView:subtitle.superview];
-        rect.origin.x=round(fma(-CGRectGetWidth(rect),.5,CGRectGetMidX(source))); // FRINTA 0x140d4.
-        rect.origin.y=round(CGRectGetMinY(source)-CGRectGetHeight(rect)+10.0); // FRINTA 0x14110.
+        rect.origin.x=round(fma(-CGRectGetWidth(rect),.5,CGRectGetMidX(source)));  
+        rect.origin.y=round(CGRectGetMinY(source)-CGRectGetHeight(rect)+10.0);  
         subtitle.frame=[subtitle.superview convertRect:rect fromView:container];
         [subtitle.superview bringSubviewToFront:subtitle];
     }
 }
-static void Reconcile(void) { // 0x100bc + 0x1299c.
+static void Reconcile(void) {  
     BackboardSafe=ReadSafeMode();
     for (UIView *view in Visuals.allObjects) HideVisual(view);
     BOOL enabled=FTClockHostEnabled();
@@ -333,7 +333,7 @@ static void SafeModeChanged(CFNotificationCenterRef center,void *observer,CFStri
     dispatch_async(dispatch_get_main_queue(), ^{ Reconcile(); });
 }
 
-// Every original slot is independent; FTRuntime checks the actual ABI and once.
+ 
 static void (*OldFont)(id,SEL,id);
 static void SetFont(id self,SEL cmd,id font) { OldFont(self,cmd,font); CaptureFont(self,font); }
 static void (*OldAnimatingText)(id,SEL,id),(*OldAnimatingAttributed)(id,SEL,id);
@@ -426,7 +426,7 @@ static double (*OldComplicationInstance)(id,SEL),(*OldComplicationClass)(id,SEL)
 static double ComplicationInstance(id self,SEL cmd) { return OldComplicationInstance(self,cmd)+(ComplicationActive?ComplicationShift:0.0); }
 static double ComplicationClass(id self,SEL cmd) { return OldComplicationClass(self,cmd)+(ComplicationActive?ComplicationShift:0.0); }
 static void (*OldDisplayLayout)(id,SEL);
-static void DisplayLayout(id self,SEL cmd) { // 0x10b98.
+static void DisplayLayout(id self,SEL cmd) {  
     UIView *display=self;
     FTClockState *state=State(Find(display,@"CSProminentTimeView"),NO);
     UIView *row=Get(display,"complicationRowView");
@@ -448,16 +448,16 @@ static void DisplayLayout(id self,SEL cmd) { // 0x10b98.
         if (FTClockHostEnabled() && !state.hasRenderedGlyph) [state scheduleApply:@"complication-layout"];
     }
 }
-static void ClockHook(const char *cls,const char *sel,IMP replacement,IMP *original,const char *type,BOOL meta=NO) {
-    if (meta) FTHookClass(cls,sel,replacement,original,type);
-    else FTHookInstance(cls,sel,replacement,original,type);
+static void ClockHook(const char *cls,const char *sel,IMP replacement,IMP *previous,const char *type,BOOL meta=NO) {
+    if (meta) FTHookClass(cls,sel,replacement,previous,type);
+    else FTHookInstance(cls,sel,replacement,previous,type);
 }
 #define HOOK(C,S,N,T) ClockHook(C,S,(IMP)N,(IMP *)&Old##N,T)
-void FTInstallOriginalClock(void) {
+void FTInstallPreviousClock(void) {
     static dispatch_once_t once;
     dispatch_once(&once,^{
         States=[NSHashTable weakObjectsHashTable]; Obstacles=[NSHashTable weakObjectsHashTable]; Visuals=[NSHashTable weakObjectsHashTable];
-        // The original artwork publishing group precedes the SpringBoard gate.
+         
         if (NSClassFromString(@"MRUArtworkView")) {
             HOOK("MRUArtworkView","layoutSubviews",ArtworkLayout,"v@:");
             HOOK("MRUArtworkView","didMoveToWindow",ArtworkWindow,"v@:");
@@ -529,7 +529,7 @@ void FTInstallOriginalClock(void) {
         HOOK("NCNotificationListView","layoutSubviews",ListLayout,"v@:");
         HOOK("NCNotificationStructuredListViewController","viewWillLayoutSubviews",StructuredWill,"v@:");
         HOOK("NCNotificationStructuredListViewController","viewDidLayoutSubviews",StructuredDid,"v@:");
-        FTLog(@"Clock: original state, text, obstacle and publication hooks installed");
+        FTLog(@"Clock: previous state, text, obstacle and publication hooks installed");
     });
 }
 #undef HOOK

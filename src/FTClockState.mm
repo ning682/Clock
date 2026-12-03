@@ -7,24 +7,24 @@
 static BOOL FTClockExactClass(id object, NSString *name) {
     return [NSStringFromClass([object class]) isEqualToString:name];
 }
-// 0x11c64: recursively include UILabel instances, including the starting view.
+ 
 static void FTClockCollectLabels(UIView *view, NSMutableArray<UILabel *> *labels) {
     if ([view isKindOfClass:UILabel.class]) [labels addObject:(UILabel *)view];
     for (UIView *subview in view.subviews) FTClockCollectLabels(subview, labels);
 }
-// 0x11db4: the host itself is excluded from the ancestor check.
+ 
 static BOOL FTClockWithinLegibility(UILabel *label, UIView *host) {
     for (UIView *view=label.superview; view && view!=host; view=view.superview)
         if (FTClockExactClass(view,@"SBUILegibilityLabel")) return YES;
     return NO;
 }
-// 0x11e90, CFString at 0x51b68 is ':', score increment at 0x1e260 is 1000.
+ 
 static BOOL FTClockTimeText(NSString *text) {
     return text.length && [text rangeOfString:@":"].location != NSNotFound &&
         [text rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet].location != NSNotFound;
 }
-// 0x9ecc..0xa430. Only the original exact-class and selector checks are used.
-UILabel *FTClockOriginalSelectSource(UIView *host) {
+ 
+UILabel *FTClockCoreSelectSource(UIView *host) {
     BOOL legacy=FTClockExactClass(host,@"SBFLockScreenDateView");
     NSMutableArray<UILabel *> *labels=[NSMutableArray array];
     if (legacy) {
@@ -50,15 +50,15 @@ UILabel *FTClockOriginalSelectSource(UIView *host) {
     }
     return best;
 }
-// 0xdd5c: _UIAnimatingLabel uses no separate visibleSourceView.
-UIView *FTClockOriginalVisibleSource(UILabel *source) {
+ 
+UIView *FTClockCoreVisibleSource(UILabel *source) {
     if (!source || FTClockExactClass(source,@"_UIAnimatingLabel")) return nil;
     for (UIView *view=source; view; view=view.superview)
         if (FTClockExactClass(view,@"SBUILegibilityLabel")) return view;
     return source;
 }
-// 0xe3f4: closest prominent display, otherwise outermost cover sheet, otherwise host.
-UIView *FTClockOriginalRenderContainer(UIView *host) {
+ 
+UIView *FTClockCoreRenderContainer(UIView *host) {
     if (FTClockExactClass(host,@"SBFLockScreenDateView")) return host.superview ?: host;
     UIView *candidate=host;
     for (UIView *view=host.superview; view; view=view.superview) {
@@ -72,7 +72,7 @@ static BOOL FTClockStateBool(NSString *key, BOOL fallback) {
     id value=FTPreference(key,nil);
     return [value isKindOfClass:NSNumber.class] ? [value boolValue] : fallback;
 }
-// 0xaa00..0xaf5c: same-window visibility and original size/overlap tests.
+ 
 static double FTClockNearestTop(UIView *container, CGRect source) {
     CGRect expanded=CGRectInset(source,-24.0,0.0);
     double nearest=DBL_MAX;
@@ -98,7 +98,7 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     if (!CGRectIsNull(art) && CGRectGetWidth(art)>=180.0 && CGRectGetHeight(art)>=48.0 &&
         CGRectGetMaxX(art)>CGRectGetMinX(expanded) && CGRectGetMinX(art)<CGRectGetMaxX(expanded) &&
         CGRectGetMaxY(art)>CGRectGetMinY(source) && CGRectGetMinY(art)<nearest) nearest=CGRectGetMinY(art);
-    // 0xafd8 FRINTA, not integer truncation.
+     
     return nearest==DBL_MAX ? nearest : round(nearest);
 }
 
@@ -110,12 +110,12 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
 @end
 
 @implementation FTClockState
-// 0x92dc.
+ 
 - (instancetype)init {
     if ((self=[super init])) _sampleStart=CACurrentMediaTime();
     return self;
 }
-// 0x932c / block 0x9520. Preserve first queued reason and weak ownership.
+ 
 - (void)scheduleApply:(NSString *)reason {
     self.layoutCalls++;
     if (self.scheduled) return;
@@ -129,7 +129,7 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
         }
     });
 }
-// 0x9b58. Safe mode != Rainbow: DAT_55fb8 is loaded by LGBackboardSafeModeActive.
+ 
 - (BOOL)nativeTimeNeedsHiding {
     if (!FTClockHostEnabled() || self.applying || !self.host.window ||
         !self.sourceLabel || !self.hasRenderedGlyph || !self.glassView) return NO;
@@ -137,7 +137,7 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
         ((BOOL(*)(id,SEL))objc_msgSend)(self.glassView,sel_registerName("lgFilterAttached"))) return YES;
     return self.colorOverlayView && self.colorMaskLayer.path;
 }
-// 0x9ce8. Source hidden is not changed; separate visible source is hidden.
+ 
 - (void)reassertNativeTimeHidden {
     if (![self nativeTimeNeedsHiding]) return;
     if (self.sourceLabel.alpha!=0.0) self.sourceLabel.alpha=0.0;
@@ -148,21 +148,21 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
         if (visible.layer.opacity!=0.0f) visible.layer.opacity=0.0f;
     }
 }
-// 0xe84c: functional path. The original diagnostic logging is omitted here.
+ 
 - (void)restore {
     if (self.sourceLabel && !self.applying) {
         self.applying=YES;
-        if (self.originalFont) self.sourceLabel.font=self.originalFont;
-        self.sourceLabel.alpha=self.originalLabelAlpha;
-        self.sourceLabel.hidden=self.originalLabelHidden;
+        if (self.previousFont) self.sourceLabel.font=self.previousFont;
+        self.sourceLabel.alpha=self.previousLabelAlpha;
+        self.sourceLabel.hidden=self.previousLabelHidden;
         self.applying=NO;
     }
     if (self.visibleSourceView) {
         BOOL previous=self.applying;
         self.applying=YES;
-        self.visibleSourceView.hidden=self.originalVisibleSourceHidden;
-        self.visibleSourceView.alpha=self.originalVisibleSourceAlpha;
-        self.visibleSourceView.layer.opacity=self.originalVisibleSourceLayerOpacity;
+        self.visibleSourceView.hidden=self.previousVisibleSourceHidden;
+        self.visibleSourceView.alpha=self.previousVisibleSourceAlpha;
+        self.visibleSourceView.layer.opacity=self.previousVisibleSourceLayerOpacity;
         self.applying=previous;
     }
     self.glassView.maskView=nil;
@@ -172,14 +172,14 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     self.glassView=nil; self.pullBlurView=nil; self.colorOverlayView=nil;
     self.colorGradientLayer=nil; self.colorMaskView=nil; self.colorMaskLayer=nil;
     self.glyphMaskView=nil; self.glyphMaskLayer=nil; self.renderContainer=nil;
-    self.sourceLabel=nil; self.visibleSourceView=nil; self.originalFont=nil;
+    self.sourceLabel=nil; self.visibleSourceView=nil; self.previousFont=nil;
     self.renderCanvasSize=CGSizeZero; self.hasRenderedGlyph=NO;
     self.complicationLayoutShift=0.0; self.complicationRow=nil;
-    [FTClockOriginalRenderContainer(self.host) setNeedsLayout];
+    [FTClockCoreRenderContainer(self.host) setNeedsLayout];
     self.lastSignature=nil; self.lastFontDiagnostic=nil;
 }
 
-// 0x95c0..0x9b58: the presentation position changes masks, not the glyph path.
+ 
 - (void)updatePullBlur {
     UIView *container=self.renderContainer;
     UIWindow *window=container.window;
@@ -195,7 +195,7 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     if (self.pullBlurKnown && self.pullBlurActive==active) return;
     self.pullBlurKnown=YES; self.pullBlurActive=active;
     self.pullBlurView.backgroundColor=active ? [UIColor colorWithRed:1 green:1 blue:1 alpha:76.0/255.0] : UIColor.clearColor;
-    if (active) [self.pullBlurView setValue:@0.0 forKey:@"lgBlurRadius"]; // NSNumber 0x52d80 = 0.
+    if (active) [self.pullBlurView setValue:@0.0 forKey:@"lgBlurRadius"];  
     self.glassView.maskView=nil;
     self.pullBlurView.maskView=nil;
     UIView *front=active ? self.pullBlurView : self.glassView;
@@ -206,33 +206,33 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     if (self.colorOverlayView.superview==container) [container bringSubviewToFront:self.colorOverlayView];
 }
 
-// 0x9e34: operational branches; diagnostic formatting/timings are not effects.
+ 
 - (void)applyReason:(NSString *)reason {
     UIView *host=self.host;
     if (!host.window) return;
     CFTimeInterval start=CACurrentMediaTime();
-    UILabel *label=FTClockOriginalSelectSource(host);
+    UILabel *label=FTClockCoreSelectSource(host);
     if (label!=self.sourceLabel) {
         [self restore];
         self.sourceLabel=label;
-        self.visibleSourceView=FTClockOriginalVisibleSource(label);
-        self.originalVisibleSourceAlpha=self.visibleSourceView.alpha;
-        self.originalVisibleSourceLayerOpacity=self.visibleSourceView.layer.opacity;
-        self.originalVisibleSourceHidden=self.visibleSourceView.hidden;
-        UIFont *font=objc_getAssociatedObject(label,&FTClockOriginalFontKey);
+        self.visibleSourceView=FTClockCoreVisibleSource(label);
+        self.previousVisibleSourceAlpha=self.visibleSourceView.alpha;
+        self.previousVisibleSourceLayerOpacity=self.visibleSourceView.layer.opacity;
+        self.previousVisibleSourceHidden=self.visibleSourceView.hidden;
+        UIFont *font=objc_getAssociatedObject(label,&FTClockCoreFontKey);
         if (!font && ![label.font.fontName containsString:@"SFAdaptiveSoftNumeric"]) {
             font=label.font;
-            objc_setAssociatedObject(label,&FTClockOriginalFontKey,font,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(label,&FTClockCoreFontKey,font,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        self.originalFont=font ?: label.font;
-        self.originalLabelAlpha=label.alpha;
-        self.originalLabelHidden=label.hidden;
-        self.originalLabelFrame=label.frame;
+        self.previousFont=font ?: label.font;
+        self.previousLabelAlpha=label.alpha;
+        self.previousLabelHidden=label.hidden;
+        self.previousLabelFrame=label.frame;
     }
     if (!label) return;
-    UIView *visible=self.visibleSourceView ?: FTClockOriginalVisibleSource(label);
+    UIView *visible=self.visibleSourceView ?: FTClockCoreVisibleSource(label);
     BOOL enabled=FTClockHostEnabled();
-    UIView *container=FTClockOriginalRenderContainer(host);
+    UIView *container=FTClockCoreRenderContainer(host);
     CGRect source=[host convertRect:host.bounds toView:container];
     double nearest=FTClockNearestTop(container,source);
     NSInteger mode=FTClockStateBool(@"Clock.Rainbow.Enabled",NO) ? 1 :
@@ -240,17 +240,17 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     BOOL safeWhite=mode==0 && FTClockBackboardSafeMode();
     NSString *textForSignature=label.text ?: label.attributedText.string;
     NSString *signature=[NSString stringWithFormat:@"%d|%d|%@|%.2f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f",
-        enabled,1,textForSignature,self.originalFont.pointSize,
-        FTClockOriginalAxisValue(@"weight"),FTClockOriginalAxisValue(@"width"),
-        FTClockOriginalAxisValue(@"height"),FTClockOriginalAxisValue(@"softness"),
-        FTClockOriginalNumber(@"Clock.VariableFont.SizeScale",1.25),nearest,0.0,
+        enabled,1,textForSignature,self.previousFont.pointSize,
+        FTClockCoreAxisValue(@"weight"),FTClockCoreAxisValue(@"width"),
+        FTClockCoreAxisValue(@"height"),FTClockCoreAxisValue(@"softness"),
+        FTClockCoreNumber(@"Clock.VariableFont.SizeScale",1.25),nearest,0.0,
         CGRectGetMinX(source),CGRectGetMinY(source),CGRectGetWidth(source),CGRectGetHeight(source)];
     signature=[signature stringByAppendingFormat:@"|%ld|%d|%@",(long)mode,safeWhite,
-        mode==2 ? FTClockOriginalString(@"Clock.CustomColor.Hex",@"#FFFFFF") : @""];
+        mode==2 ? FTClockCoreString(@"Clock.CustomColor.Hex",@"#FFFFFF") : @""];
     if (mode==1) {
         NSArray *colors=@[@"#3DDEFA",@"#4F80FF",@"#AD57FF",@"#FF5CB3",@"#FFBA63"];
         for (NSUInteger i=0;i<5;i++) signature=[signature stringByAppendingFormat:@"|%@",
-            FTClockOriginalString([NSString stringWithFormat:@"Clock.Rainbow.Color.%lu",(unsigned long)i],colors[i])];
+            FTClockCoreString([NSString stringWithFormat:@"Clock.Rainbow.Color.%lu",(unsigned long)i],colors[i])];
     }
     BOOL reusable;
     if (!enabled) {
@@ -268,10 +268,10 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     if (!enabled) {
         self.hasRenderedGlyph=NO; self.complicationLayoutShift=0.0;
         [container setNeedsLayout];
-        if (self.originalFont) label.font=self.originalFont;
-        label.alpha=self.originalLabelAlpha; label.hidden=self.originalLabelHidden;
-        visible.hidden=self.originalVisibleSourceHidden; visible.alpha=self.originalVisibleSourceAlpha;
-        visible.layer.opacity=self.originalVisibleSourceLayerOpacity;
+        if (self.previousFont) label.font=self.previousFont;
+        label.alpha=self.previousLabelAlpha; label.hidden=self.previousLabelHidden;
+        visible.hidden=self.previousVisibleSourceHidden; visible.alpha=self.previousVisibleSourceAlpha;
+        visible.layer.opacity=self.previousVisibleSourceLayerOpacity;
         self.glassView.maskView=nil;
         [self.glassView removeFromSuperview]; [self.pullBlurView removeFromSuperview]; [self.colorOverlayView removeFromSuperview];
         self.glassView=nil; self.pullBlurView=nil; self.colorOverlayView=nil;
@@ -280,17 +280,17 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     } else {
         NSString *text=label.text.length ? label.text : label.attributedText.string;
         double height=0,minimum=0,natural=0,available=0;
-        UIFont *font=FTClockOriginalRenderFont(FTClockFontStore.shared,self.originalFont,text,source,nearest,
+        UIFont *font=FTClockCoreRenderFont(FTClockFontStore.shared,self.previousFont,text,source,nearest,
                                              &height,&minimum,&natural,&available);
         if (font) {
             CGRect lineBounds=CGRectZero;
             double advance=0;
-            CGPathRef path=FTClockOriginalCreateGlyphPath(text,font,&lineBounds,&advance);
-            BOOL valid=(path!=NULL); // 0xc104 clears failure even for empty bounds.
+            CGPathRef path=FTClockCoreCreateGlyphPath(text,font,&lineBounds,&advance);
+            BOOL valid=(path!=NULL);  
             double translation=(height<=minimum+.5 && nearest!=DBL_MAX)
                 ? fmax(ceil(CGRectGetHeight(lineBounds)+24.0)-available,0.0) : 0.0;
-            CGSize canvas=CGSizeMake(fmax(ceil(fmax(CGRectGetWidth(lineBounds),advance)+40.0),self.originalLabelFrame.size.width),
-                                     fmax(natural,self.originalLabelFrame.size.height));
+            CGSize canvas=CGSizeMake(fmax(ceil(fmax(CGRectGetWidth(lineBounds),advance)+40.0),self.previousLabelFrame.size.width),
+                                     fmax(natural,self.previousLabelFrame.size.height));
             canvas.width=fmax(canvas.width,self.renderCanvasSize.width);
             canvas.height=fmax(canvas.height,self.renderCanvasSize.height);
             self.renderCanvasSize=canvas;
@@ -306,7 +306,7 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     self.totalApplyTime+=duration; self.peakApplyTime=fmax(self.peakApplyTime,duration);
 }
 
-// Extracted from 0xc324..0xd4b0 only to keep the original render path reviewable.
+ 
 - (void)applyPath:(CGPathRef)path valid:(BOOL)valid bounds:(CGRect)lineBounds
           source:(CGRect)source container:(UIView *)container canvas:(CGSize)canvas
      translation:(double)translation mode:(NSInteger)mode safeWhite:(BOOL)safeWhite
@@ -333,7 +333,7 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     color.colorOverlayView=self.colorOverlayView; color.colorGradientLayer=self.colorGradientLayer;
     color.colorMaskView=self.colorMaskView; color.colorMaskLayer=self.colorMaskLayer;
     if (mode || safeWhite) {
-        FTClockOriginalEnsureRainbow(color,container,frame);
+        FTClockCoreEnsureRainbow(color,container,frame);
         self.colorOverlayView=color.colorOverlayView; self.colorGradientLayer=color.colorGradientLayer;
         self.colorMaskView=color.colorMaskView; self.colorMaskLayer=color.colorMaskLayer;
     } else {
@@ -348,13 +348,13 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     self.glassView.layer.position=CGPointMake(CGRectGetMidX(frame),CGRectGetMidY(frame));
     self.pullBlurView.frame=frame;
     if (self.colorOverlayView) {
-        if (mode==1) FTClockOriginalUpdateRainbow(color,frame);
+        if (mode==1) FTClockCoreUpdateRainbow(color,frame);
         else {
             self.colorOverlayView.frame=frame;
             self.colorMaskView.frame=self.colorOverlayView.bounds;
             self.colorMaskLayer.frame=self.colorMaskView.bounds;
-            UIColor *solid=safeWhite ? UIColor.whiteColor : FTClockOriginalColor(
-                FTClockOriginalString(@"Clock.CustomColor.Hex",@"#FFFFFF"),UIColor.whiteColor);
+            UIColor *solid=safeWhite ? UIColor.whiteColor : FTClockCoreColor(
+                FTClockCoreString(@"Clock.CustomColor.Hex",@"#FFFFFF"),UIColor.whiteColor);
             self.colorGradientLayer.colors=@[(__bridge id)solid.CGColor,(__bridge id)solid.CGColor];
             self.colorOverlayView.alpha=1.0;
         }
@@ -372,12 +372,12 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     self.glyphMaskView.layer.position=CGPointMake(CGRectGetMidX(self.glassView.bounds),CGRectGetMidY(self.glassView.bounds));
     self.glyphMaskLayer.frame=self.glyphMaskView.bounds;
     if (valid) {
-        CGPathRef transformed=FTClockOriginalPositionGlyph(path,lineBounds,source,canvas,translation);
+        CGPathRef transformed=FTClockCorePositionGlyph(path,lineBounds,source,canvas,translation);
         self.glyphMaskLayer.path=transformed;
         self.renderedGlyphBottom=CGRectGetMaxY(CGPathGetBoundingBox(transformed));
         self.hasRenderedGlyph=YES;
         [container setNeedsLayout];
-        if (self.colorOverlayView) FTClockOriginalSetRainbowPath(color,transformed);
+        if (self.colorOverlayView) FTClockCoreSetRainbowPath(color,transformed);
         FTClockPublishMask(transformed,self.glassView.bounds.size);
         [self.glassView lgInvalidateFilterContents];
         if (transformed) CGPathRelease(transformed);
@@ -387,12 +387,12 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     if (![reason isEqualToString:@"motion"]) FTClockTrackMotion();
     BOOL hidden=(!FTClockBackboardSafeMode() && self.glassView.lgFilterAttached) ||
                 (self.colorOverlayView && self.colorMaskLayer.path);
-    self.sourceLabel.alpha=hidden ? 0.0 : self.originalLabelAlpha;
-    self.sourceLabel.hidden=self.originalLabelHidden;
+    self.sourceLabel.alpha=hidden ? 0.0 : self.previousLabelAlpha;
+    self.sourceLabel.hidden=self.previousLabelHidden;
     if (visible && visible!=self.sourceLabel) {
-        visible.hidden=hidden ? YES : self.originalVisibleSourceHidden;
-        visible.alpha=hidden ? 0.0 : self.originalVisibleSourceAlpha;
-        visible.layer.opacity=hidden ? 0.0f : self.originalVisibleSourceLayerOpacity;
+        visible.hidden=hidden ? YES : self.previousVisibleSourceHidden;
+        visible.alpha=hidden ? 0.0 : self.previousVisibleSourceAlpha;
+        visible.layer.opacity=hidden ? 0.0f : self.previousVisibleSourceLayerOpacity;
     }
     self.pullBlurKnown=NO; [self updatePullBlur];
     [container bringSubviewToFront:self.colorOverlayView ?: self.glassView];

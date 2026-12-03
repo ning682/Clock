@@ -8,7 +8,7 @@
 #import <string.h>
 #import <math.h>
 
-// 0xd058..0xd2b8 and 0x12334. Front/server share the exact 56-byte header.
+ 
 struct FTClockMaskHeader {
     uint32_t magic, version;
     uint64_t capacity;
@@ -38,8 +38,8 @@ static void MapMask(void) {
 }
 BOOL FTClockPublishMask(CGPathRef path,CGSize size) {
     if (!path || !(size.width>0) || !(size.height>0)) return NO;
-    // 0xd078/0xd07c FCVTPU: positive dimensions round upward. Reject before
-    // the C cast if even one dimension already exceeds the total capacity.
+     
+     
     double roundedWidth=ceil(size.width),roundedHeight=ceil(size.height);
     if (roundedWidth>MaskCapacity || roundedHeight>MaskCapacity) return NO;
     uint32_t width=(uint32_t)roundedWidth,height=(uint32_t)roundedHeight;
@@ -58,11 +58,11 @@ BOOL FTClockPublishMask(CGPathRef path,CGSize size) {
     static dispatch_once_t once; dispatch_once(&once,^{MapMask();});
     if (!Mapping) return NO;
     uint64_t sequence=Mapping->sequence+(Mapping->sequence&1);
-    __atomic_store_n(&Mapping->sequence,sequence+1,__ATOMIC_RELEASE); // STLR 0xdcbc.
+    __atomic_store_n(&Mapping->sequence,sequence+1,__ATOMIC_RELEASE);  
     Mapping->magic=0x4c474d34; Mapping->version=1; Mapping->capacity=MaskCapacity;
     Mapping->generation=++Generation; Mapping->width=width; Mapping->height=height;
     Mapping->length=length; Mapping->scale=1.0f; Mapping->reserved=0;
     memcpy(Mapping+1,Alpha,(size_t)length);
-    __atomic_store_n(&Mapping->sequence,sequence+2,__ATOMIC_RELEASE); // STLR 0xdd14.
+    __atomic_store_n(&Mapping->sequence,sequence+2,__ATOMIC_RELEASE);  
     return YES;
 }

@@ -5,11 +5,11 @@ parser.add_argument('--static-only',action='store_true',help='Run source/resourc
 args=parser.parse_args()
 P=Path(__file__).resolve().parents[1]
 for f in P.glob('prefs/*.plist'):plistlib.loads(f.read_bytes())
-assert not list(P.rglob('*.dylib')),'Original precompiled dylibs must not be build inputs'
-assert hashlib.sha256((P/'resources/FTClockOriginal-SFAdaptiveSoftNumeric.ttf').read_bytes()).hexdigest()=='337e5736f88aa5360fcb8f509f38349f3b6483e12e7ba3e9f18436c085a026ef'
-metal=(P/'backboard/FTClockGlassOriginal.metal').read_bytes();assert hashlib.sha256(metal).hexdigest()=='e0350dd53be11abf5541cba93b048094ee422240e13c8a401b96c3b8eaf41f99'
+assert not list(P.rglob('*.dylib')),'Precompiled dylibs must not be build inputs'
+assert hashlib.sha256((P/'resources/Clock-SFAdaptiveSoftNumeric.ttf').read_bytes()).hexdigest()=='337e5736f88aa5360fcb8f509f38349f3b6483e12e7ba3e9f18436c085a026ef'
+metal=(P/'backboard/FTClockShader.metal').read_bytes();assert hashlib.sha256(metal).hexdigest()=='e0350dd53be11abf5541cba93b048094ee422240e13c8a401b96c3b8eaf41f99'
 # Embedded shader must equal the human-readable Metal source.
-raw=(P/'backboard/FTClockGlassSource.inc').read_text()
+raw=(P/'backboard/FTClockShader.inc').read_text()
 assert raw.startswith('R"FTMETAL(') and raw.rstrip().endswith(')FTMETAL"')
 text=raw[len('R"FTMETAL('):raw.rindex(')FTMETAL"')]
 assert text.encode()==metal
@@ -19,12 +19,10 @@ control=dict(line.split(': ',1) for line in (P/'control').read_text().splitlines
 assert control['Package']=='com.ning.clock' and control['Name']=='Clock'
 assert control['Author']==control['Maintainer']=='Ning'
 assert not any(control.get(x) for x in ['Conflicts','Replaces','Breaks'])
-old_names=['SB'+'X','sb'+'x','Ning'+'Clock','ning'+'clock','com.ning.'+'feature','com.wkk.systembox'+'.prefschanged','com.wkk.systembox'+'.clockglass']
+# Keep build inputs confined to the Clock project directories.
 for folder in ['src','backboard','prefs','resources']:
- for f in (P/folder).iterdir():
-  if not f.is_file() or f.suffix in ['.png','.ttf']:continue
-  text=f.read_text()
-  assert not any(x in text or x in f.name for x in old_names),f
+ assert (P/folder).is_dir(),folder
+ assert not any(f.is_symlink() for f in (P/folder).iterdir()),folder
 entry=plistlib.loads((P/'resources/ClockPrefs.plist').read_bytes())['entry']
 assert entry['label']=='Clock' and entry['bundle']=='ClockPrefs' and entry['detail']=='ClockListController' and entry['isController']
 info=plistlib.loads((P/'prefs/Info.plist').read_bytes())

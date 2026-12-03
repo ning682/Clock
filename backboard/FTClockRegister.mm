@@ -20,15 +20,13 @@
 #define SAFE_WIRE "com.ning.clock.glass/BackboarddSafeMode"
 #include "FTClockHostTable.inc"
 
-// Assembly passthrough for the private edge-info ABI: preserve all incoming
-// x0-x7/v0-v7 and stack words, just like original 0xaf44 / arm64e 0xafc8.
 extern "C" {
-void *FTClockOriginalEdge=nullptr;
+void *FTClockCoreEdge=nullptr;
 __attribute__((naked,noinline,used)) uintptr_t FTClockEdgeForward(void) {
 #if __has_feature(ptrauth_calls)
-    __asm__ volatile("adrp x16, _FTClockOriginalEdge@PAGE\nldr x16, [x16, _FTClockOriginalEdge@PAGEOFF]\ncbz x16, 1f\nbraaz x16\n1: mov x0, #0\nret");
+    __asm__ volatile("adrp x16, _FTClockCoreEdge@PAGE\nldr x16, [x16, _FTClockCoreEdge@PAGEOFF]\ncbz x16, 1f\nbraaz x16\n1: mov x0, #0\nret");
 #else
-    __asm__ volatile("adrp x16, _FTClockOriginalEdge@PAGE\nldr x16, [x16, _FTClockOriginalEdge@PAGEOFF]\ncbz x16, 1f\nbr x16\n1: mov x0, #0\nret");
+    __asm__ volatile("adrp x16, _FTClockCoreEdge@PAGE\nldr x16, [x16, _FTClockCoreEdge@PAGEOFF]\ncbz x16, 1f\nbr x16\n1: mov x0, #0\nret");
 #endif
 }
 }
@@ -36,8 +34,8 @@ namespace {
 FTClockResolvedSymbols Symbols{};
 FTClockHostParameters Hosts[29];
 struct Route { uint32_t index; float radius; bool dark; bool radiusOverride; };
-// First-use construction also covers the Mach-O constructor entry; it must
-// not rely on C++ global initializers having run before the constructor.
+ 
+ 
 static std::unordered_map<uint32_t,Route> &Routes(void) {
     static auto *value=new std::unordered_map<uint32_t,Route>(); return *value;
 }
@@ -50,9 +48,9 @@ bool Debug=false;
 unsigned Major=0;
 float CoverCorner=64.0f;
 using IdentityFunction=uintptr_t(*)(void *,void *);
-IdentityFunction OriginalIdentity=nullptr;
-FTClockGaussianRender13 OriginalRender13=nullptr;
-FTClockGaussianRender14 OriginalRender14=nullptr;
+IdentityFunction PreviousIdentity=nullptr;
+FTClockGaussianRender13 PreviousRender13=nullptr;
+FTClockGaussianRender14 PreviousRender14=nullptr;
 using HookFunction=void(*)(void *,void *,void **);
 HookFunction Hook=nullptr;
 void RegisterFilters(void);
@@ -61,7 +59,7 @@ void Log(const char *s) {
     FILE *f=fopen("/var/mobile/Library/Accessibility/clock-backboardd.log","a");
     if (f) { fprintf(f,"[FeatureClock] %s\n",s); fclose(f); }
 }
-bool HexColor(id value,float out[4]) { // 0xd280: no extra scanner-isAtEnd gate.
+bool HexColor(id value,float out[4]) {  
     if (![value isKindOfClass:NSString.class]) return false;
     NSString *text=[[value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
                    stringByReplacingOccurrencesOfString:@"#" withString:@""];
@@ -72,8 +70,8 @@ bool HexColor(id value,float out[4]) { // 0xd280: no extra scanner-isAtEnd gate.
     return true;
 }
 NSDictionary *Preferences(void) {
-    // Feature adaptation of original jbroot(com.wkk.systembox.plist), still a
-    // mobile preference file; backboardd's CF current-user would be root.
+     
+     
     const char *plain="/var/mobile/Library/Preferences/com.ning.clock.plist";
     using Root=const char *(*)(const char *);
     Root root=(Root)dlsym(RTLD_DEFAULT,"jbroot");
@@ -81,7 +79,7 @@ NSDictionary *Preferences(void) {
     NSDictionary *values=path?[NSDictionary dictionaryWithContentsOfFile:[NSString stringWithUTF8String:path]]:nil;
     return [values isKindOfClass:NSDictionary.class]?values:@{};
 }
-void LoadPreferences(void) { // 0xc8e0. Clock index 16 skips optical/tint overrides.
+void LoadPreferences(void) {  
     NSDictionary *prefs=Preferences();
     id logging=prefs[@"Debug.Logging.Enabled"];
     Debug=[logging isKindOfClass:NSNumber.class] && [logging boolValue];
@@ -91,8 +89,8 @@ void LoadPreferences(void) { // 0xc8e0. Clock index 16 skips optical/tint overri
     if (CoverCorner<=0) CoverCorner=0;
     for (unsigned i=0;i<29;i++) {
         uint32_t atom=Hosts[i].atom;
-        Hosts[i]=OriginalHosts[i]; Hosts[i].atom=atom;
-        if (i) { HexColor([NSString stringWithUTF8String:OriginalTint[i][0]],Hosts[i].tintLight); HexColor([NSString stringWithUTF8String:OriginalTint[i][1]],Hosts[i].tintDark); }
+        Hosts[i]=PreviousHosts[i]; Hosts[i].atom=atom;
+        if (i) { HexColor([NSString stringWithUTF8String:PreviousTint[i][0]],Hosts[i].tintLight); HexColor([NSString stringWithUTF8String:PreviousTint[i][1]],Hosts[i].tintDark); }
         if (i==16) continue;
         NSString *host=[NSString stringWithUTF8String:Hosts[i].hostName];
         const char *names[]={".BezelWidth",".GlassThickness",".RefractionScale",".RefractiveIndex",".DispersionStrength",".TintR",".TintG",".TintB",".TintStrength"};
@@ -121,15 +119,15 @@ bool Custom(void *filter) {
     uint32_t atom=Atom(filter); os_unfair_lock_lock(&HostLock);
     bool found=Registered().find(atom)!=Registered().end(); os_unfair_lock_unlock(&HostLock); return found;
 }
-uintptr_t Identity(void *self,void *filter) { return Custom(filter)?0:(OriginalIdentity?OriginalIdentity(self,filter):0); }
-uintptr_t DirectIdentity(void *,void *) { return 0; } // Original 0x9b34.
+uintptr_t Identity(void *self,void *filter) { return Custom(filter)?0:(PreviousIdentity?PreviousIdentity(self,filter):0); }
+uintptr_t DirectIdentity(void *,void *) { return 0; }  
 void Render13(void *s,void *f,uintptr_t o,void *c,float a,void *surf,float scale,uintptr_t flags,uintptr_t x,uintptr_t y,uintptr_t z) {
     if (Custom(f)) FTClockRender13(s,f,o,c,a,surf,scale,flags,x,y,z);
-    else if (OriginalRender13) OriginalRender13(s,f,o,c,a,surf,scale,flags,x,y,z);
+    else if (PreviousRender13) PreviousRender13(s,f,o,c,a,surf,scale,flags,x,y,z);
 }
 void Render14(void *s,void *f,uintptr_t o,void *c,float a,void *surf,float scale,double d,uintptr_t x,uintptr_t y,uintptr_t z) {
     if (Custom(f)) FTClockRender14(s,f,o,c,a,surf,scale,d,x,y,z);
-    else if (OriginalRender14) OriginalRender14(s,f,o,c,a,surf,scale,d,x,y,z);
+    else if (PreviousRender14) PreviousRender14(s,f,o,c,a,surf,scale,d,x,y,z);
 }
 
 struct Guard { uint32_t magic,version; int64_t boot; uint64_t lastMillis; uint32_t starts,disabled; };
@@ -148,7 +146,7 @@ bool AtomicFile(const char *path,const void *bytes,size_t count) {
     if (ok && rename(tmp,path)==0) return true;
     unlink(tmp); return false;
 }
-bool StartGuard(void) { // 0x808c, reset block 0x9494.
+bool StartGuard(void) {  
     struct timeval boot={}; size_t size=sizeof(boot); int name[]={CTL_KERN,KERN_BOOTTIME};
     int64_t epoch=sysctl(name,2,&boot,&size,NULL,0)==0?boot.tv_sec:0;
     struct timespec uptime={}; uint64_t now=0;
@@ -197,7 +195,7 @@ bool LoadHookBackend(void) {
     }
     return false;
 }
-bool InstallGaussianHooks(void) { // 0x9528; do not overwrite orig on retry.
+bool InstallGaussianHooks(void) {  
     if (HooksAttempted) return HooksInstalled;
     HooksAttempted=true;
     if (!LoadHookBackend()) { Log("MSHookFunction unavailable"); return false; }
@@ -214,28 +212,28 @@ bool InstallGaussianHooks(void) { // 0x9528; do not overwrite orig on retry.
                 previous.version==1 && previous.stage==0) WriteProbe(identity,1);
         }
     }
-    void *original=nullptr;
+    void *previous=nullptr;
     if (!skipAll && WriteProbe(identity,0)) {
-        Hook((void *)FTClockStripCode(identity),(void *)FTClockStripCode((uintptr_t)&Identity),&original);
+        Hook((void *)FTClockStripCode(identity),(void *)FTClockStripCode((uintptr_t)&Identity),&previous);
         unlink(IDENTITY_PATH);
-        OriginalIdentity=(IdentityFunction)FTClockMakeCallable((uintptr_t)original);
-    } else OriginalIdentity=(IdentityFunction)FTClockMakeCallable(identity);
-    if (!OriginalIdentity) return false;
-    original=nullptr;
+        PreviousIdentity=(IdentityFunction)FTClockMakeCallable((uintptr_t)previous);
+    } else PreviousIdentity=(IdentityFunction)FTClockMakeCallable(identity);
+    if (!PreviousIdentity) return false;
+    previous=nullptr;
     if (!skipAll && WriteProbe(edge,2)) {
-        Hook((void *)FTClockStripCode(edge),(void *)FTClockStripCode((uintptr_t)&FTClockEdgeForward),&original);
-        unlink(IDENTITY_PATH); FTClockOriginalEdge=FTClockMakeCallable((uintptr_t)original);
-    } else FTClockOriginalEdge=FTClockMakeCallable(edge);
-    if (!FTClockOriginalEdge) return false;
-    original=nullptr;
+        Hook((void *)FTClockStripCode(edge),(void *)FTClockStripCode((uintptr_t)&FTClockEdgeForward),&previous);
+        unlink(IDENTITY_PATH); FTClockCoreEdge=FTClockMakeCallable((uintptr_t)previous);
+    } else FTClockCoreEdge=FTClockMakeCallable(edge);
+    if (!FTClockCoreEdge) return false;
+    previous=nullptr;
     if (!skipAll && WriteProbe(render,2)) {
         uintptr_t replacement=Major<15?(uintptr_t)&Render14:(uintptr_t)&Render13;
-        Hook((void *)FTClockStripCode(render),(void *)FTClockStripCode(replacement),&original);
-        unlink(IDENTITY_PATH); original=FTClockMakeCallable((uintptr_t)original);
-    } else original=FTClockMakeCallable(render);
-    if (Major<15) OriginalRender14=(FTClockGaussianRender14)original;
-    else OriginalRender13=(FTClockGaussianRender13)original;
-    HooksInstalled=original!=nullptr;
+        Hook((void *)FTClockStripCode(render),(void *)FTClockStripCode(replacement),&previous);
+        unlink(IDENTITY_PATH); previous=FTClockMakeCallable((uintptr_t)previous);
+    } else previous=FTClockMakeCallable(render);
+    if (Major<15) PreviousRender14=(FTClockGaussianRender14)previous;
+    else PreviousRender13=(FTClockGaussianRender13)previous;
+    HooksInstalled=previous!=nullptr;
     return HooksInstalled;
 }
 void PreferencesChanged(CFNotificationCenterRef,void *,CFStringRef,const void *,CFDictionaryRef) {
@@ -254,11 +252,11 @@ void AddName(NSString *name,const void *descriptor,Route route) {
     Add(Symbols.internAtom(name.UTF8String),descriptor,route);
 }
 
-void RegisterFilters(void) { // 0x88b8.
+void RegisterFilters(void) {  
     if (Installed) return;
     if (!Symbols.filterTableSlot || !Symbols.gaussianVtable) return;
 #if __has_feature(ptrauth_calls)
-    const bool hookMode=true; // arm64e ctor 0x1c3cc is always 1.
+    const bool hookMode=true;  
 #else
     const bool hookMode=Major<15 || Major>=17 ||
         access("/var/mobile/Library/Accessibility/clock-force-hook",F_OK)==0;
@@ -270,9 +268,9 @@ void RegisterFilters(void) { // 0x88b8.
     }
     const void *descriptor=Symbols.gaussianDescriptor;
     if (!hookMode) {
-        OriginalRender13=(FTClockGaussianRender13)FTClockMakeCallable(Symbols.gaussianVtable[Symbols.renderSlot]);
-        FTClockOriginalEdge=FTClockMakeCallable(Symbols.gaussianVtable[Symbols.edgeInfoSlot]);
-        if (!OriginalRender13 || !FTClockOriginalEdge) return;
+        PreviousRender13=(FTClockGaussianRender13)FTClockMakeCallable(Symbols.gaussianVtable[Symbols.renderSlot]);
+        FTClockCoreEdge=FTClockMakeCallable(Symbols.gaussianVtable[Symbols.edgeInfoSlot]);
+        if (!PreviousRender13 || !FTClockCoreEdge) return;
         uintptr_t *vtable=(uintptr_t *)mmap(NULL,0xb0,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
         if (vtable==MAP_FAILED) return;
         memcpy(vtable,Symbols.gaussianVtable,0xb0);
@@ -285,8 +283,8 @@ void RegisterFilters(void) { // 0x88b8.
     }
     FTClockRendererBindings bindings{};
     bindings.layout=FTClockRenderLayoutForOS(Major,Symbols.commandBufferOffset);
-    bindings.originalRender13=OriginalRender13;
-    bindings.originalRender14=OriginalRender14;
+    bindings.previousRender13=PreviousRender13;
+    bindings.previousRender14=PreviousRender14;
     bindings.stopEncoders=Symbols.stopEncoders;
     bindings.copyResolvedHost=CopyHost;
     bindings.logMessage=Log;
@@ -294,14 +292,14 @@ void RegisterFilters(void) { // 0x88b8.
     LoadPreferences();
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),NULL,PreferencesChanged,
         CFSTR("com.ning.clock/ReloadPrefs"),NULL,CFNotificationSuspensionBehaviorCoalesce);
-    uint32_t base=Symbols.internAtom(OriginalHosts[0].filterName);
+    uint32_t base=Symbols.internAtom(PreviousHosts[0].filterName);
     Hosts[0].atom=base;
     Add(base,descriptor,{0,0,false,false});
-    AddName([[NSString stringWithUTF8String:OriginalHosts[0].filterName] stringByAppendingString:@".refresh"],descriptor,{0,0,false,false});
+    AddName([[NSString stringWithUTF8String:PreviousHosts[0].filterName] stringByAppendingString:@".refresh"],descriptor,{0,0,false,false});
     for (unsigned i=1;i<29;i++) {
-        // Standalone scope: index 16 is the original Clock host.
+         
         if (i != 16) continue;
-        NSString *name=[NSString stringWithUTF8String:OriginalHosts[i].filterName];
+        NSString *name=[NSString stringWithUTF8String:PreviousHosts[i].filterName];
         uint32_t atom=Symbols.internAtom(name.UTF8String);
         Hosts[i].atom=atom;
         if (atom!=base) Add(atom,descriptor,{i,0,false,false});
@@ -310,7 +308,7 @@ void RegisterFilters(void) { // 0x88b8.
         uint32_t darkAtom=Symbols.internAtom(dark.UTF8String);
         if (darkAtom!=atom) Add(darkAtom,descriptor,{i,0,true,false});
         AddName([dark stringByAppendingString:@".refresh"],descriptor,{i,0,true,false});
-        if (!strcmp(OriginalHosts[i].hostName,"Clock")) continue;
+        if (!strcmp(PreviousHosts[i].hostName,"Clock")) continue;
         for (unsigned step=0;step<=16;step++) {
             NSString *radius=[name stringByAppendingFormat:@".r%u",step];
             AddName(radius,descriptor,{i,step*.03125f,false,true});
@@ -324,7 +322,7 @@ void RegisterFilters(void) { // 0x88b8.
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),CFSTR(FT_CLOCK_PARAMETERS_RELOADED),NULL,NULL,true);
     Log("custom clock filters registered");
 }
-} // namespace
+}  
 
 void FTClockInstallBackboard(void) {
     static dispatch_once_t once;

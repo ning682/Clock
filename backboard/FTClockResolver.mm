@@ -6,8 +6,6 @@
 #include <string.h>
 #include <ptrauth.h>
 
-// Original arm64: de8c..f2e8; arm64e: e04c..f538.
-// Constants below are instruction encodings/window sizes, never image offsets.
 namespace {
 struct Range { uintptr_t begin, end; vm_prot_t protection; };
 Range gRanges[32] = {};
@@ -39,7 +37,7 @@ static uintptr_t AdrpPage(uintptr_t pc, uint32_t a) {
     uint64_t imm = ((a >> 5) & 0x7ffffu) * 4u + ((a >> 29) & 3u);
     return (pc & ~(uintptr_t)0xfff) + SignExtend(imm,21) * 4096;
 }
-// e19c/e240 (arm64e e3a4/e44c). Keep the sample's ADD/LDR masks.
+ 
 static uintptr_t AdrpAdd(uintptr_t pc) {
     if (!Readable(pc,8)) return 0;
     uint32_t a=Word(pc), b=Word(pc+4);
@@ -76,14 +74,14 @@ static uintptr_t FindPrologue(uintptr_t site, unsigned words) {
     uintptr_t start=site-gText>words*4u ? site-words*4u : gText;
     for (uintptr_t p=site;;p-=4) {
         uint32_t w=Word(p);
-        if (w==0xd503237f) return p; // PACIBSP
+        if (w==0xd503237f) return p;  
         if ((w&0xffe003e0u)==0xa9a003e0u || (w&0xff8003ffu)==0xd10003ffu)
             return p>gText && Word(p-4)==0xd503237f ? p-4 : p;
         if (p<=start) break;
     }
     return 0;
 }
-// f240/f490: ADRP,ADD,MOVZ W0; a BL within the following four words.
+ 
 static uintptr_t RegistrationCall(uintptr_t pc, uintptr_t end, uintptr_t *ctx) {
     if ((Word(pc)&0xff80001fu)!=0x52800000u) return 0;
     uintptr_t descriptor=AdrpAdd(pc-8);
@@ -118,7 +116,7 @@ static void ScanGaussianCluster() {
             if (!found) break;
         }
         if (count<4) continue;
-        // e648/e864: Gaussian is the SECOND call in the confirmed cluster.
+         
         uintptr_t table=0;
         for (unsigned back=2;back<=25 && p>=gText+back*4; ++back) {
             uintptr_t candidate=p-back*4;
@@ -196,8 +194,8 @@ uintptr_t FTClockResolveCAInternAtomWithCString(void) {
     uintptr_t exported=FTClockStripCode((uintptr_t)dlsym(RTLD_DEFAULT,"CAInternAtomWithCString"));
     if (exported && Code(exported)) return exported;
     if (!gInitialized) return 0;
-    // e2d8/e4e8: STP X20,X19; STP FP,LR; ADD FP; MOV X19,X0;
-    // BL; MOV X20,X0; CBNZ. Include preceding PACIBSP when present.
+     
+     
     for (uintptr_t p=gText;p+28<=gTextEnd;p+=4) {
         if (Word(p)==0xa9be4ff4 && Word(p+4)==0xa9017bfd &&
             Word(p+8)==0x910043fd && Word(p+12)==0xaa0003f3 &&
@@ -220,7 +218,7 @@ ptrdiff_t FTClockResolveMetalCmdBufOffset(void) {
     uintptr_t site=FindXref(FindCString("Command buffer allocation failed!\n"));
     uintptr_t entry=site ? FindPrologue(site,0x400) : 0;
     if (!entry) { Fail("start_command_buffer anchor/xref/prologue not found"); return -1; }
-    uint32_t aliases=1; // x0 is MetalContext; original scans exactly 48 words.
+    uint32_t aliases=1;  
     for (unsigned i=0;i<48 && entry+i*4+4<=gTextEnd;++i) {
         uint32_t w=Word(entry+i*4);
         if ((w&0xffe0ffe0u)==0xaa0003e0u) {
@@ -252,8 +250,8 @@ int FTClockResolveRenderVtableSlot(const uintptr_t *v,unsigned count) {
                     }
                 }
             } else if (w==0xf9400010) {
-                // PAC forwarder: LDR X16,[X0]; LDR X8,[X16,#imm]!;
-                // ... BRAA/BLRAA X8,<modifier>. 0x1ae7e1 is the sample mask.
+                 
+                 
                 for (unsigned j=i+1;j<23 && j<i+10 && Code(f+j*4);++j) {
                     uint32_t load=Word(f+j*4);
                     if ((load&0xffe00fffu)!=0xf8400e08u) continue;
@@ -279,11 +277,11 @@ int FTClockResolveEdgeInfoVtableSlot(const uintptr_t *v,unsigned count) {
         if (!Code(f)) continue;
         for (unsigned i=0;i<80 && Code(f+i*4);++i) {
             uint32_t w=Word(f+i*4);
-            if (w==0xaa0503f7) flags|=1; // MOV X23,X5
-            if (w==0xaa0603f4) flags|=2; // MOV X20,X6
-            if (w==0x2d0002e1) flags|=4; // STP S1,S0,[X23]
-            if (w==0x39000288) flags|=8; // STRB W8,[X20]
-            if (w==0xd65f0fff || w==0xd65f03c0) break; // RETAB/RET
+            if (w==0xaa0503f7) flags|=1;  
+            if (w==0xaa0603f4) flags|=2;  
+            if (w==0x2d0002e1) flags|=4;  
+            if (w==0x39000288) flags|=8;  
+            if (w==0xd65f0fff || w==0xd65f03c0) break;  
         }
         if (flags==15) return (int)slot;
     }
@@ -301,7 +299,7 @@ bool FTClockResolveSymbols(FTClockResolvedSymbols *out,unsigned osMajor) {
     out->gaussianVtable=(const uintptr_t *)v;
     out->edgeInfoSlot=FTClockResolveEdgeInfoVtableSlot(out->gaussianVtable,22);
     out->renderSlot=FTClockResolveRenderVtableSlot(out->gaussianVtable,22);
-    // Original's sole direct-slot fallback is edge-3 on iOS14.
+     
     if (out->renderSlot<0 && osMajor<15 && out->edgeInfoSlot>2 &&
         Code(FTClockStripCode(out->gaussianVtable[out->edgeInfoSlot-3])))
         out->renderSlot=out->edgeInfoSlot-3;
@@ -313,8 +311,8 @@ bool FTClockResolveSymbols(FTClockResolvedSymbols *out,unsigned osMajor) {
     out->gaussianDescriptor=(const void *)gGaussian;
     out->filterTableSlot=(const uintptr_t *)gTable;
     out->commandBufferOffset=FTClockResolveMetalCmdBufOffset();
-    // The original allows registration with an unresolved command-buffer field.
-    // Register chooses whether to activate; the renderer must not guess it.
+     
+     
     if (out->commandBufferOffset>=0) gError="none";
     return true;
 }

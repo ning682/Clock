@@ -1,5 +1,5 @@
-// Exact original 0x18330 stride0x50, checked in both slices.
-static const FTClockHostParameters OriginalHosts[29] = {
+ 
+static const FTClockHostParameters PreviousHosts[29] = {
     {"com.ning.clock.glass.refraction","Default",0,0x1.04a7900000000p-3f,0x1.4000000000000p+4f,0x1.b000000000000p+6f,0x1.4ccccc0000000p+1f,0x1.cccccc0000000p+0f,0x1.0000000000000p+1f, {0x0.0p+0f,0x0.0p+0f,0x0.0p+0f,0x0.0p+0f}, {0x0.0p+0f,0x0.0p+0f,0x0.0p+0f,0x0.0p+0f},0},
     {"com.ning.clock.glass.folder","FolderIcon",0,0x1.04a7900000000p-3f,0x1.b800000000000p+3f,0x1.b000000000000p+6f,0x1.4ccccc0000000p+1f,0x1.cccccc0000000p+0f,0x1.0000000000000p+0f, {0x0.0p+0f,0x0.0p+0f,0x0.0p+0f,0x0.0p+0f}, {0x0.0p+0f,0x0.0p+0f,0x0.0p+0f,0x0.0p+0f},0},
     {"com.ning.clock.glass.openfolder","OpenFolder",0,0x1.04a7900000000p-3f,0x1.2000000000000p+5f,0x1.b000000000000p+6f,0x1.4ccccc0000000p+1f,0x1.cccccc0000000p+0f,0x0.0p+0f, {0x0.0p+0f,0x0.0p+0f,0x0.0p+0f,0x0.0p+0f}, {0x0.0p+0f,0x0.0p+0f,0x0.0p+0f,0x0.0p+0f},0},
@@ -30,7 +30,7 @@ static const FTClockHostParameters OriginalHosts[29] = {
     {"com.ning.clock.glass.volumehud","VolumeHUD",0,0x1.0000000000000p-1f,0x1.c000000000000p+4f,0x1.1800000000000p+8f,0x1.8000000000000p+1f,0x1.99999a0000000p+1f,0x1.3333340000000p+0f, {0x0.0p+0f,0x0.0p+0f,0x0.0p+0f,0x0.0p+0f}, {0x0.0p+0f,0x0.0p+0f,0x0.0p+0f,0x0.0p+0f},0},
     {"com.ning.clock.glass.pillhud","PillHUD",0,0x1.0000000000000p-1f,0x1.1800000000000p+4f,0x1.e000000000000p+6f,0x1.19999a0000000p+1f,0x1.b333340000000p+0f,0x1.3333340000000p+0f, {0x0.0p+0f,0x0.0p+0f,0x0.0p+0f,0x0.0p+0f}, {0x0.0p+0f,0x0.0p+0f,0x0.0p+0f,0x0.0p+0f},0},
 };
-static const char *OriginalTint[29][2] = {
+static const char *PreviousTint[29][2] = {
     {"#FFFFFF1A","#00000000"},
     {"#FFFFFF1A","#00000000"},
     {"#FFFFFF1A","#00000000"},

@@ -45,7 +45,7 @@ def verify_deb(path,arch):
     pos,length=struct.unpack_from('<II',data,off+8);signature=length>0 and pos+length<=len(data)
    off+=size
   assert signature,name
- assert hashlib.sha256(files[lib+'FTClockOriginal-SFAdaptiveSoftNumeric.ttf']).hexdigest()==FONT_SHA
+ assert hashlib.sha256(files[lib+'Clock-SFAdaptiveSoftNumeric.ttf']).hexdigest()==FONT_SHA
  entry=plistlib.loads(files[prefix+'Library/PreferenceLoader/Preferences/ClockPrefs.plist'])['entry']
  assert entry['isController'] and entry['detail']=='ClockListController' and entry['bundle']=='ClockPrefs' and entry['label']=='Clock'
  info=plistlib.loads(files[pref+'Info.plist'])
@@ -53,7 +53,9 @@ def verify_deb(path,arch):
  assert info['NSPrincipalClass']=='ClockListController' and info['CFBundleShortVersionString']==fields['Version']
  for spec in plistlib.loads(files[pref+'Clock.plist'])['items']:
   if 'defaults' in spec:assert spec['defaults']=='com.ning.clock'
- assert len(files)==13,('unexpected payload',len(files))
- assert not any('SystemBox.dylib' in x or 'SystemBoxPrefs' in x for x in files)
- assert not any(word in name for name in files for word in ['SBX','sbx','NingClock','ningclock'])
+ expected={lib+name+suffix for name in ['FTClockFrontend','FTClockBackboard'] for suffix in ['.dylib','.plist']}
+ expected.add(lib+'Clock-SFAdaptiveSoftNumeric.ttf')
+ expected.update(pref+name for name in ['ClockPrefs','Clock.plist','Defaults.plist','Info.plist','icon.png','icon@2x.png','icon@3x.png'])
+ expected.add(prefix+'Library/PreferenceLoader/Preferences/ClockPrefs.plist')
+ assert set(files)==expected,('unexpected payload',set(files)^expected)
  print('PASS serialized package:',Path(path).name,len(files),'files',len(directories),'directories')

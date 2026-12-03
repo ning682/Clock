@@ -43,8 +43,8 @@ def stage_fixture(stage, arch):
     for name in ('FTClockFrontend', 'FTClockBackboard'):
         (libs / (name + '.dylib')).write_bytes(fixture_header(arch))
         shutil.copyfile(P / (name + '.plist'), libs / (name + '.plist'))
-    shutil.copyfile(P / 'resources/FTClockOriginal-SFAdaptiveSoftNumeric.ttf',
-                    libs / 'FTClockOriginal-SFAdaptiveSoftNumeric.ttf')
+    shutil.copyfile(P / 'resources/Clock-SFAdaptiveSoftNumeric.ttf',
+                    libs / 'Clock-SFAdaptiveSoftNumeric.ttf')
     (prefs / 'ClockPrefs').write_bytes(fixture_header(arch))
     for source in (P / 'prefs').iterdir():
         if source.suffix in ('.plist', '.png'):

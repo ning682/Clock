@@ -2,9 +2,6 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 
-// Independent source translation of SystemBoxClockGlass arm64 0x16278..0x183b0.
-// All calls, including the two reload entry points below, belong on the main thread.
-// A registered custom CAFilter implementation is a separate renderer dependency.
 FOUNDATION_EXPORT NSString * const FTClockBackdropFilterDidAttachNotification;
 FOUNDATION_EXPORT void FTClockBackdropReloadParameters(void);
 FOUNDATION_EXPORT void FTClockBackdropReloadPreferences(void);

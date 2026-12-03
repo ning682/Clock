@@ -46,7 +46,7 @@ static void ClockPLog(NSString *fmt, ...) { (void)fmt; }
 @implementation ClockListController
 - (NSString *)ningSpecifierPlistName { return @"Clock"; }
 
-// Original clock mode exclusivity (0xdc90), scoped to the two color switches.
+ 
 - (id)readPreferenceValue:(PSSpecifier *)specifier {
  NSString *key=[specifier propertyForKey:@"key"];
  return FTClockSettingsRead()[key] ?: [specifier propertyForKey:@"default"];

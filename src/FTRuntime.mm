@@ -65,7 +65,7 @@ void FTLog(NSString *format, ...) {
     NSString *message = [[NSString alloc] initWithFormat:format arguments:args];
     va_end(args);
     NSString *line = [NSString stringWithFormat:@"[Feature/%@] %@\n", FTProcess(), message];
-    // Per-app fallback is required on containerized processes; don't silently lose diagnostics.
+     
     FILE *file = fopen("/var/mobile/Library/Accessibility/clock.log", "a");
     if (!file) file = fopen([NSTemporaryDirectory() stringByAppendingPathComponent:@"clock.log"].fileSystemRepresentation, "a");
     if (file) { fputs(line.UTF8String, file); fclose(file); }
@@ -75,9 +75,9 @@ static BOOL FTEqualType(const char *a, const char *b) {
     if (!a || !b) return NO;
     while (strchr("rnNoORV", *a) && *a) a++;
     while (strchr("rnNoORV", *b) && *b) b++;
-    // A quoted Objective-C class name has the same calling convention as id.
+     
     if (*a == '@' && *b == '@') return YES;
-    // iOS arm64 uses bool; the older runtime sometimes encodes BOOL as c.
+     
     if ((*a == 'B' || *a == 'c') && (*b == 'B' || *b == 'c')) return YES;
     return strcmp(a, b) == 0;
 }
@@ -94,8 +94,8 @@ static BOOL FTCheckSignature(Method method, const char *wanted) {
     } @catch (__unused NSException *e) { return NO; }
 }
 static BOOL FTInstallHook(const char *name, const char *selector, BOOL classMethod,
-                          IMP replacement, IMP *original, const char *encoding) {
-    if (!name || !selector || !replacement || !original) return NO;
+                          IMP replacement, IMP *previous, const char *encoding) {
+    if (!name || !selector || !replacement || !previous) return NO;
     Class cls = objc_getClass(name);
     SEL sel = sel_registerName(selector);
     Method method = classMethod ? class_getClassMethod(cls, sel) : class_getInstanceMethod(cls, sel);
@@ -125,23 +125,23 @@ static BOOL FTInstallHook(const char *name, const char *selector, BOOL classMeth
     NSString *key = [NSString stringWithFormat:@"%s/%d/%s", name, classMethod, selector];
     @synchronized (installed) {
         if ([installed containsObject:key]) return YES;
-        if (*original || method_getImplementation(method) == replacement) {
+        if (*previous || method_getImplementation(method) == replacement) {
             FTLog(@"拒绝覆盖已使用的 orig 槽: %@", key); return NO;
         }
-        hook(classMethod ? object_getClass((id)cls) : cls, sel, replacement, original);
-        if (!*original || *original == replacement) {
-            FTLog(@"hook 未得到有效原实现: %@", key); return NO;
+        hook(classMethod ? object_getClass((id)cls) : cls, sel, replacement, previous);
+        if (!*previous || *previous == replacement) {
+            FTLog(@"hook 未得到有效前序实现: %@", key); return NO;
         }
         [installed addObject:key];
     }
     FTLog(@"已安装 %@", key);
     return YES;
 }
-BOOL FTHookInstance(const char *cls, const char *selector, IMP replacement, IMP *original, const char *encoding) {
-    return FTInstallHook(cls, selector, NO, replacement, original, encoding);
+BOOL FTHookInstance(const char *cls, const char *selector, IMP replacement, IMP *previous, const char *encoding) {
+    return FTInstallHook(cls, selector, NO, replacement, previous, encoding);
 }
-BOOL FTHookClass(const char *cls, const char *selector, IMP replacement, IMP *original, const char *encoding) {
-    return FTInstallHook(cls, selector, YES, replacement, original, encoding);
+BOOL FTHookClass(const char *cls, const char *selector, IMP replacement, IMP *previous, const char *encoding) {
+    return FTInstallHook(cls, selector, YES, replacement, previous, encoding);
 }
 static void FTPreferenceChanged(CFNotificationCenterRef center, void *observer, CFStringRef name,
                                  const void *object, CFDictionaryRef userInfo) {
