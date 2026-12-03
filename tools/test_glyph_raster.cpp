@@ -12,6 +12,13 @@ static void rect(Bytes &mask,int x0,int y0,int x1,int y1,uint8_t value) {
 static Bytes rgba() { return Bytes(4*W*H); }
 
 int main() {
+    // Preserve the exact tuned values and test the rim outside the old bounds.
+    static_assert(rimGlowGain == 1.5 && rimNearWidth == 1.5 && rimFarWidth == 2.5);
+    static_assert(shadowOpacity == 0.05 && shadowSigma == 2.8 && shadowOffset == 8.03);
+    assert(byte(rim(-0.5,0,1,1,false).glow)==65);
+    assert(byte(rim(-0.5,0,1,1,true).glow)==80);
+    assert(rim(2.3,1,0,0,false).shade>0);
+    assert(rim(3,1,0,0,false).shade==0);
     Bytes mask(W*H);
     auto shade=rgba(), glow=rgba(), shadow=rgba();
     renderRim(mask.data(),W,H,false,shade.data(),glow.data());
@@ -27,7 +34,7 @@ int main() {
     assert(a(glow,56,22)>0 && a(glow,56,30)>0 && a(glow,56,54)>0);
     assert(a(shade,56,31)>0 && a(shade,56,21)>0);
     assert(a(glow,56,35)==0 && a(shade,56,35)==0);
-    assert(a(shadow,56,60)==0 && a(shadow,56,12)==0 && a(shadow,56,75)>0);
+    assert(a(shadow,56,60)==0 && a(shadow,56,12)==0 && a(shadow,56,75)>=9);
     auto darkShade=rgba(),darkGlow=rgba();
     renderRim(mask.data(),W,H,true,darkShade.data(),darkGlow.data());
     assert(a(darkGlow,56,22)>a(glow,56,22));

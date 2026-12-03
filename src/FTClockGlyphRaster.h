@@ -11,7 +11,10 @@
 namespace FTGlyphRaster {
 constexpr double shadowSigma = 2.8;
 constexpr double shadowOffset = 8.03;
-constexpr double shadowOpacity = 0.012;
+constexpr double shadowOpacity = 0.05;
+constexpr double rimGlowGain = 1.5;
+constexpr double rimNearWidth = 1.5;
+constexpr double rimFarWidth = 2.5;
 constexpr double padding = 18.0;
 
 // Squared Euclidean distance to the nearest seed: lower envelope of
@@ -106,14 +109,14 @@ struct Rim { double shade, glow; };
 inline Rim rim(double d, double nx, double ny, double inside, bool dark) {
     const double side = std::pow(nx*nx, 3.0);
     const double vertical = std::pow(ny*ny, 0.8);
-    const double near = std::max(inside, coverage(d-1, nx, ny));
-    const double far = std::max(near, coverage(d-2, nx, ny));
+    const double near = std::max(inside, coverage(d-rimNearWidth, nx, ny));
+    const double far = std::max(near, coverage(d-rimFarWidth, nx, ny));
     double shade = (near-inside)*(dark ? 0.70*side : 0.12+0.23*side)
                  + (far-near)*(dark ? 0.34*side : 0.06+0.11*side);
     double glow = 0;
     if (inside > 0) {
         const double depth = std::max(-d, 0.0);
-        glow = profile(dark, depth)*vertical*inside/255.0;
+        glow = rimGlowGain*profile(dark, depth)*vertical*inside/255.0;
         // Fade inner shading at its natural tail before the raster extent limit.
         const double fade = std::clamp((112.0-depth)/16.0, 0.0, 1.0);
         if (ny < 0) shade += fade*0.016*std::exp(-std::pow((depth-33)/18,2))*ny*ny*inside;
@@ -131,7 +134,7 @@ inline void renderRim(const uint8_t *mask, int w, int h, bool dark, uint8_t *sha
     for (int y = 1; y+1 < h; ++y) for (int x = 1; x+1 < w; ++x) {
         const int i = y*w+x;
         const double d = field[i];
-        if (!std::isfinite(d) || d < -112 || d > 3) continue;
+        if (!std::isfinite(d) || d < -112 || d > rimFarWidth + 0.75) continue;
         const double left = field[i-1], right = field[i+1];
         const double top = field[i-w], bottom = field[i+w];
         double dx = right-left, dy = bottom-top;

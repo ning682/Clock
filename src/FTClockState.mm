@@ -145,9 +145,11 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     FTClockGlyphEffects *effects=self.glyphEffects;
     if (!effects || self.applying) return;
     UIView *container=self.renderContainer;
-    UIView *digit=self.pullBlurActive ? self.pullBlurView : self.glassView;
+    // Effects exist only for the default and custom single-color modes.
+    UIView *color=self.colorOverlayView;
+    UIView *digit=color ?: (self.pullBlurActive ? self.pullBlurView : self.glassView);
     BOOL visible=container.window && digit && digit.superview==container && !digit.hidden &&
-                 digit.alpha>.01 && !self.colorOverlayView && [self nativeTimeNeedsHiding];
+                 digit.alpha>.01 && (!color || self.colorMaskLayer.path) && [self nativeTimeNeedsHiding];
     if (visible) [effects placeIn:container digitView:digit];
     [effects refreshWithTrait:container.traitCollection visible:visible];
 }
@@ -394,13 +396,14 @@ static double FTClockNearestTop(UIView *container, CGRect source) {
     self.glyphMaskView.layer.bounds=self.glassView.bounds;
     self.glyphMaskView.layer.position=CGPointMake(CGRectGetMidX(self.glassView.bounds),CGRectGetMidY(self.glassView.bounds));
     self.glyphMaskLayer.frame=self.glyphMaskView.bounds;
-    if (mode || safeWhite || !valid) {
+    const BOOL effectsEnabled=(mode==0 || mode==2) && !safeWhite;
+    if (!valid) {
         [self.glyphEffects reset];
         self.glyphEffects=nil;
     }
     if (valid) {
         CGPathRef transformed=FTClockCorePositionGlyph(path,lineBounds,source,canvas,translation);
-        if (!mode && !safeWhite && transformed) {
+        if (effectsEnabled && transformed) {
             if (!self.glyphEffects) self.glyphEffects=[FTClockGlyphEffects new];
             [self.glyphEffects setGlyphPath:transformed];
         } else {
