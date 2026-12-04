@@ -149,7 +149,7 @@ static NSData *FTClockCoreFontData(void) {
 - (UIFont *)fontAtPointSize:(double)size heightAxis:(double)height {
     if (!self.graphicsFont || !self.postScriptName.length) return nil;
     size = fmax(size, 1.0);  
-    NSString *key = [NSString stringWithFormat:@"%.17g|%.17g|%.17g|%.17g|%.17g", size,
+    NSString *key = [NSString stringWithFormat:@"%.2f|%.1f|%.1f|%.1f|%.1f", size,
                      [self clampedValueForAxis:@"weight"],
                      [self clampedValueForAxis:@"width"], height,
                      [self clampedValueForAxis:@"softness"]];

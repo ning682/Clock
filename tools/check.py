@@ -52,24 +52,29 @@ effects=(P/'src/FTClockGlyphEffects.mm').read_text()
 assert 'FTClockFit::place' in core and 'FTClockCoreGlyphPlacement' in core
 render_font=core.split('UIFont *FTClockCoreRenderFont',1)[1].split('CGPathRef FTClockCoreCreateGlyphPath',1)[0]
 assert 'fontAtPointSize:pointSize heightAxis:height' in render_font
-assert 'if (available<natural)' in render_font and 'heightAxis:minimum' in render_font
-assert 'axisStep=8.0' in render_font and 'FTClockCoreRenderFont' in state
-placement=core.split('CGAffineTransform FTClockCoreGlyphPlacement',1)[1].split('CGPathRef FTClockCorePositionGlyph',1)[0]
-assert 'CGAffineTransformMake(1,0,0,p.valid ? 1.0 : 0.0,p.x,p.y)' in placement
-assert 'clipDisplayedGlyphAtY:' in effects and 'mask.path=clip' in effects
-assert 'activeMatch' in effects and 'cachedEntryForPath:' in effects
+assert 'if (available < natural)' in render_font
+assert 'fontAtPointSize:pointSize heightAxis:minimum' in render_font
+assert 'height = fma(height - minimum, ratio, minimum)' in render_font
+assert 'nearest,&fittedHeight,NULL,NULL,NULL' in state
+identity=state.split('NSString *identity=font ?',1)[1].split(' : nil;',1)[0]
+assert 'fittedHeight,FTClockCoreAxisValue(@"softness")' in identity
+assert control['Version']=='1.0.7'
+assert 'prepareGlyphPath:' in effects and 'commitGlyphPath:' in effects
+assert 'CGRectApplyAffineTransform(_activeImages.frame,_placement)' in effects
 assert '[self.glyphEffects prepareGlyphPath:path' in state
 assert '[self.glyphEffects commitGlyphPath:path transform:placement]' in state
+assert 'effectsIdentity' in state and 'nearest' not in identity
+font_call=state.split('UIFont *font=FTClockCoreRenderFont(',1)[1].split(');',1)[0]
+assert 'nearest,&fittedHeight' in font_call and 'DBL_MAX' not in font_call
+assert 'setGlyphPath:' not in effects
+assert 'FTClockCoreGlyphPlacement' in (P/'src/FTClockCore.h').read_text()
 assert 'FTClockFit::place' in (P/'tools/test_glyph_raster.cpp').read_text()
-assert 'verticalScale' not in (P/'src/FTClockFit.h').read_text()
-assert '_runningPath' in effects and 'cachedEntryForPath:' in effects
-assert 'strong->_readyImages=result' not in effects
-assert '- (void)clipDisplayedGlyphAtY:' in effects and 'mask.path=clip' in effects
-assert 'activeMatch' in effects and 'notifyCompletionIfReady' in effects
-font_test=subprocess.run([sys.executable,str(P/'tools/test_font_height.py')])
-if sys.platform=='darwin': assert font_test.returncode==0
-else: assert font_test.returncode==0
+assert 'revision==strong->_revision' in effects
+worker=effects.split('dispatch_async(dispatch_get_main_queue()',1)[1].split('- (void)reset',1)[0]
+assert 'strong->_readyImages=result' in worker and 'layer.contents' not in worker
+assert 'maskPlacement.tx-=frame.origin.x' in state and 'maskPlacement.ty-=frame.origin.y' in state
 subprocess.run([sys.executable,str(P/'tools/test_packaging.py')],check=True)
+subprocess.run([sys.executable,str(P/'tools/test_font_height.py')],check=True)
 if args.static_only:
  print('PASS: static source, font/Metal hashes, namespace, settings and native packaging regression; compiler NOT run',flush=True)
  sys.exit(0)

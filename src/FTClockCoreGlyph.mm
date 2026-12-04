@@ -31,34 +31,19 @@ UIFont *FTClockCoreRenderFont(FTClockFontStore *store, UIFont *previousFont,
     double available = natural;
     if (nearestTop != DBL_MAX)
         available = fmax((nearestTop - CGRectGetMinY(sourceRect)) - FTClockFit::obstacleGap, 1.0);
-    double fittedHeight=height;
-    const double minimum=fmin(height,store.minimumHeightAxis);
-    if (available<natural) {
-        UIFont *minimumFont=[store fontAtPointSize:pointSize heightAxis:minimum];
-        const CGRect minimumBounds=FTClockLineBounds(text,minimumFont,requestedBounds);
-        const double minimumNatural=CGRectGetHeight(minimumBounds)+FTClockFit::verticalInsets;
-        if (available<=minimumNatural) {
-            height=minimum;
-            font=minimumFont ?: font;
-        } else {
-            double low=minimum,high=height;
-            for (int attempt=0;attempt<18 && high-low>.005;++attempt) {
-                const double mid=(low+high)*.5;
-                UIFont *candidate=[store fontAtPointSize:pointSize heightAxis:mid];
-                const double measured=CGRectGetHeight(FTClockLineBounds(text,candidate,minimumBounds))+FTClockFit::verticalInsets;
-                if (measured<=available) low=mid; else high=mid;
-            }
-            // Round toward the minimum so quantization can never overrun the
-            // measured notification ceiling; neighbouring frames reuse fonts.
-            constexpr double axisStep=8.0;
-            height=minimum+std::floor((low-minimum)/axisStep)*axisStep;
-            height=std::clamp(height,minimum,low);
-            font=[store fontAtPointSize:pointSize heightAxis:height] ?: minimumFont ?: font;
-        }
-        requestedBounds=FTClockLineBounds(text,font,minimumBounds);
-        natural=CGRectGetHeight(requestedBounds)+FTClockFit::verticalInsets;
+    double minimum = fmin(height, store.minimumHeightAxis);
+    UIFont *minimumFont = [store fontAtPointSize:pointSize heightAxis:minimum];
+    CGRect minimumBounds = FTClockLineBounds(text, minimumFont, requestedBounds);
+     
+    if (available < natural) {
+        double minimumNatural = CGRectGetHeight(minimumBounds) + FTClockFit::verticalInsets;
+        double ratio = (available - minimumNatural) / fmax(natural - minimumNatural, 1.0);
+         
+        ratio = fmax(isnan(ratio) ? ratio : fmin(ratio, 1.0), 0.0);
+        height = fma(height - minimum, ratio, minimum);  
+        UIFont *compressed = [store fontAtPointSize:pointSize heightAxis:height];
+        font = compressed ?: font;
     }
-    height=std::clamp(height,minimum,FTClockCoreAxisValue(@"height"));
     if (heightAxis) *heightAxis = height;
     if (minimumHeight) *minimumHeight = minimum;
     if (naturalHeight) *naturalHeight = natural;
@@ -115,7 +100,7 @@ CGAffineTransform FTClockCoreGlyphPlacement(CGRect localBounds, CGRect sourceRec
     CGSize canvas, double availableHeight) {
     const auto p=FTClockFit::place(CGRectGetWidth(localBounds),CGRectGetHeight(localBounds),
         CGRectGetMidX(sourceRect),CGRectGetMinY(sourceRect),canvas.width,availableHeight);
-    return CGAffineTransformMake(1,0,0,p.valid ? 1.0 : 0.0,p.x,p.y);
+    return CGAffineTransformMake(1,0,0,p.valid ? p.scaleY : 0,p.x,p.y);
 }
 
 CGPathRef FTClockCorePositionGlyph(CGPathRef path, CGRect lineBounds,

@@ -286,13 +286,14 @@ int main(int argc, const char *argv[]) {
                    variation(fitted,WGHT),variation(fitted,WDTH));
             require(closeTo(available,target),"source top and obstacleGap define available height");
             require(axis>=minimum && axis<priorAxis,"tightening space lowers only HGHT");
-            require(closeTo(natural,measured+FTClockFit::verticalInsets),
-                    "returned natural height matches actual contour");
-            require(natural<=available+tolerance,"actual fitted contour fits available height");
-            // The production search rounds the font axis down in 8-unit steps;
-            // allow the corresponding small contour slack while rejecting a
-            // clamp to the minimum or any visibly oversized fit.
-            require(available-natural<=5.0,"fit slack stays within one 8-unit HGHT quantization step");
+            require(closeTo(natural,fullNatural), "preserve 1.0.4 natural-height output");
+            const double expectedAxis=std::fma(300-store.minimumHeightAxis,fraction,store.minimumHeightAxis);
+            require(closeTo(axis,expectedAxis), "exact 1.0.4 HGHT interpolation");
+            require(std::abs(measured+FTClockFit::verticalInsets-available)<=tolerance,
+                    "actual interpolated contour fits ceiling within CoreText quantization");
+            auto placement=FTClockFit::place(300,measured,187,40,380,available);
+            require(placement.valid && placement.scaleY>0.995,
+                    "normal avoidance uses HGHT, not a vertically squashed full glyph");
             compareContours(full,fitted,measured/fullHeight,available);
             priorAxis=axis;
         }
@@ -304,8 +305,12 @@ int main(int argc, const char *argv[]) {
         require(floorFont != nil,"minimum-height font exists");
         checkAxes(floorFont,store.minimumHeightAxis,size);
         require(closeTo(axis,store.minimumHeightAxis,0.02),"unattainable fit clamps HGHT minimum");
-        require(closeTo(natural,minimumNatural,0.02) && closeTo(available,impossible),
-                "minimum-height overflow is reported honestly");
+        require(closeTo(natural,fullNatural,0.02) && closeTo(available,impossible),
+                "preserve 1.0.4 natural and available outputs at minimum");
+        const double floorHeight=CGRectGetHeight(FTClockLineBounds(text,floorFont,CGRectZero));
+        auto floorPlacement=FTClockFit::place(300,floorHeight,187,40,380,available);
+        require(floorPlacement.valid && floorPlacement.scaleY>0 && floorPlacement.scaleY<1,
+                "below HGHT minimum preserve 1.0.4 residual fit without native-clock pop");
         printf("CLAMP available=%.6f HGHT=%.6f natural=%.6f overflow=%.6f\n",
                available,axis,natural,natural-available);
         puts("PASS: actual production height fitting; 3 ceilings; 0/3 top/bottom "

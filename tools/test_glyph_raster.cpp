@@ -13,17 +13,27 @@ static void rect(Bytes &mask,int x0,int y0,int x1,int y1,uint8_t value) {
 static Bytes rgba() { return Bytes(4*W*H); }
 
 int main() {
-    // HGHT owns vertical fitting. Placement must never scale the stroke.
+    // A fixed top and monotonic glyph bottom across the minimum-axis boundary.
+    for (double obstacle=196; obstacle>=80; obstacle-=0.125) {
+        const double hostTop=40, nativeHeight=118;
+        const double a=obstacle-hostTop-FTClockFit::obstacleGap;
+        const double s=FTClockFit::verticalScale(nativeHeight,a);
+        const double next=FTClockFit::verticalScale(nativeHeight,a-0.125);
+        assert(s>0 && next<=s && (s-next)*nativeHeight<0.126);
+        assert(hostTop+FTClockFit::topInset+s*nativeHeight<=obstacle-11.99);
+    }
     using FTClockFit::place;
     const auto full=place(120,100,200,40,220,160);
-    const auto compressed=place(120,40,200,40,220,84);
-    assert(full.valid && compressed.valid && full.scaleY==1.0 && compressed.scaleY==1.0);
-    for (auto point : {std::pair<double,double>{0,0},{20,0},{60,35},{120,40}}) {
-        assert(std::abs(compressed.mapX(point.first)-(compressed.x+point.first))<1e-9);
-        assert(std::abs(compressed.mapY(point.second)-(compressed.y+point.second))<1e-9);
+    const auto compressed=place(120,100,200,40,220,84);
+    assert(full.valid && compressed.valid && full.scaleY==1.0 && compressed.scaleY>0 && compressed.scaleY<full.scaleY);
+    auto map=[&](const FTClockFit::Placement &p,double x,double y) { return std::pair<double,double>{p.mapX(x),p.mapY(y)}; };
+    for (auto point : {std::pair<double,double>{0,0},{20,0},{60,48},{120,100}}) {
+        const auto a=map(compressed,point.first,point.second);
+        assert(std::abs(a.first-(compressed.x+point.first))<1e-9);
+        assert(std::abs(a.second-(compressed.y+point.second*compressed.scaleY))<1e-9);
     }
-    assert(std::abs(compressed.mapY(0)-full.mapY(0))<1e-9);
-    assert(!place(120,100,200,40,220,84).valid);
+    assert(std::abs(compressed.mapY(0)-full.mapY(0))<1e-9); // Same fixed top anchor.
+    assert(compressed.mapY(100)<full.mapY(100));
     assert(!place(120,100,200,40,220,-10).valid);
     using FTClockFit::obstacleTop;
     assert(obstacleTop(12,165,360,68,8,382,40,false)==165);

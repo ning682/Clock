@@ -4,16 +4,17 @@
 #include <limits>
 
 namespace FTClockFit {
-// The shadow raster is padded by 18 points. Reserve the top placement inset
-// plus that full padding so even an old, still-visible raster stays above the
-// obstacle gap while the newest request is being prepared.
+constexpr double verticalInsets = 24.0;
 constexpr double topInset = 22.0;
 constexpr double obstacleGap = 10.0;
-constexpr double glyphEffectPadding = 18.0;
-constexpr double verticalInsets = topInset + glyphEffectPadding;
-// The fitted variable-font HGHT axis is responsible for fitting height while
-// retaining horizontal stroke thickness. Placement only translates the actual
-// outline; it must never apply a second non-uniform vertical squeeze.
+// Maximum height is measured from host top + obstacleGap. Keep the
+// glyph's top anchored; reserve the last two points plus obstacleGap.
+inline double verticalScale(double glyphHeight, double available) {
+    if (!(glyphHeight > 0.0)) return 1.0;
+    return std::clamp((available - verticalInsets) / glyphHeight, 0.0, 1.0);
+}
+// One placement is consumed by both the body and the full padded effects.
+// Font axes do not depend on this geometry; all contours stay affine-equivalent.
 struct Placement {
     double x=0, y=0, scaleY=0;
     bool valid=false;
@@ -28,9 +29,8 @@ inline Placement place(double width,double height,double centerX,double hostTop,
         !std::isfinite(canvasWidth) || !std::isfinite(available)) return p;
     p.x=std::fma(-canvasWidth,.5,centerX)+std::floor((canvasWidth-width)*.5);
     p.y=hostTop+topInset;
-    // Font HGHT already fits the actual glyph height. Placement cannot squash strokes.
-    p.scaleY=1.0;
-    p.valid=height+verticalInsets<=available;
+    p.scaleY=verticalScale(height,available);
+    p.valid=p.scaleY>0;
     return p;
 }
 // Coordinates are in the clock's container after window/viewport clipping.
