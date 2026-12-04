@@ -1,6 +1,6 @@
 Package: com.ning.clock
 Name: Clock
-Version: 1.0.9
+Version: 1.0.10
 Architecture: iphoneos-arm64e
 Maintainer: Ning
 Author: Ning

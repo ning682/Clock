@@ -67,6 +67,19 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
     return result;
 }
 
+static BOOL FTGlyphRasterTransformPreservesRim(CGAffineTransform transform) {
+    const double sx=hypot(transform.a,transform.b);
+    const double sy=hypot(transform.c,transform.d);
+    const double scale=fmax(sx,sy);
+    if (!isfinite(scale) || scale<1e-6) return NO;
+    // Raster rims are generated before placement. An anisotropic or skewed
+    // placement also scales their stroke/blur, unlike the live path fallback.
+    const double tolerance=scale*0.005;
+    const double orthogonalityTolerance=scale*scale*0.005;
+    return fabs(sx-sy)<=tolerance &&
+           fabs(transform.a*transform.c+transform.b*transform.d)<=orthogonalityTolerance;
+}
+
 @interface FTClockGlyphEffects () {
     CGPathRef _activePath, _requestedPath;
     NSString *_activeIdentity, *_requestedIdentity;
@@ -168,7 +181,8 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
     _containerBounds=containerBounds;
     _displayedGlyphBounds=CGPathGetPathBoundingBox(path);
     _placement=transform;
-    const BOOL exact=_activeImages && _activePath &&
+    const BOOL exact=FTGlyphRasterTransformPreservesRim(transform) &&
+        _activeImages && _activePath &&
         [_activeIdentity isEqualToString:_requestedIdentity] &&
         _activeDark==_requestedDark && fabs(_activeScale-_requestedScale)<.001 &&
         CGPathEqualToPath(_activePath,path);

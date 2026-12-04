@@ -204,7 +204,7 @@ int main(int argc,const char **argv) { @autoreleasepool {
     // mask, the same-level edge layers, and their shared placement transform.
     Glyph full=glyph(store,300), prior=glyph(store,260), reduced=glyph(store,140);
     void (^exactReady)(void)=^{++notifications;};
-    CGAffineTransform T=CGAffineTransformMake(1,0,0,.94,72,80);
+    CGAffineTransform T=CGAffineTransformMake(1,0,0,1,72,80);
     require([f prepareGlyphPath:full.path identity:@"23:25|font" trait:trait completion:exactReady],"initial outline submits without waiting");
     [f commitGlyphPath:full.path transform:T containerBounds:bounds]; [f refreshWithTrait:trait visible:YES];
     checkWitnesses(full.path,full,T,bounds); assertCurrentContour(f,full.path,T,bounds);
@@ -212,6 +212,10 @@ int main(int argc,const char **argv) { @autoreleasepool {
     // must hide this old exact bitmap as soon as its different path is committed.
     gateRaster=false;
     until(^BOOL{return notifications>0;},"initial exact font raster callback"); pump(.01);
+    [f commitGlyphPath:full.path transform:T containerBounds:bounds]; assertExactRaster(f);
+    CGAffineTransform compressed=CGAffineTransformMake(1,0,0,.94,72,80);
+    [f commitGlyphPath:full.path transform:compressed containerBounds:bounds];
+    assertCurrentContour(f,full.path,compressed,bounds);
     [f commitGlyphPath:full.path transform:T containerBounds:bounds]; assertExactRaster(f);
     require([f prepareGlyphPath:prior.path identity:@"23:25|font" trait:trait completion:exactReady],"new HGHT submits against same content identity");
     [f commitGlyphPath:prior.path transform:T containerBounds:bounds];
@@ -300,6 +304,8 @@ class EdgeTests(unittest.TestCase):
         s=native_source()
         for x in ['layoutFallbackForPath:path transform:transform bounds:containerBounds','shadow.shadowPath=live','CGPathEqualToPath(_activePath,path)','return YES;']:
             self.assertIn(x,s)
+        self.assertIn('FTGlyphRasterTransformPreservesRim(transform)',s)
+        self.assertIn('fabs(sx-sy)<=tolerance',s)
         self.assertNotIn('CGRectApplyAffineTransform(fitted,_placement)',s)
     @unittest.skipUnless(sys.platform=='darwin','native QuartzCore edge regression requires macOS Apple frameworks')
     def test_non_affine_edges_follow_current_path_when_raster_is_late(self):
