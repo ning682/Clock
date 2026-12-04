@@ -530,7 +530,7 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
     if (maskChanged) [self.glassView.layer setNeedsDisplay];
     self.glyphMaskLayer.path=transformed;
     if (effectsEnabled) {
-        [self.glyphEffects commitGlyphPath:path transform:placement];
+        [self.glyphEffects commitGlyphPath:path transform:placement containerBounds:frame];
     } else {
         [self.glyphEffects reset]; self.glyphEffects=nil;
     }

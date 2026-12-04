@@ -73,6 +73,9 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
     CGRect _displayedGlyphBounds;
     FTClockGlyphImages *_activeImages, *_readyImages;
     NSArray<CALayer *> *_layers;
+    NSArray<CAShapeLayer *> *_fallbackLayers;
+    BOOL _usingExactRaster;
+    CGRect _containerBounds;
     CGAffineTransform _placement;
     BOOL _visible, _busy, _requestedDark, _activeDark;
     CGFloat _requestedScale, _activeScale;
@@ -81,6 +84,7 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
 }
 - (void)enqueueIfNeeded;
 - (void)layoutRaster;
+- (void)layoutFallbackForPath:(CGPathRef)path transform:(CGAffineTransform)transform bounds:(CGRect)bounds;
 @end
 
 @implementation FTClockGlyphEffects
@@ -88,12 +92,29 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
     if ((self=[super init])) {
         _layers=@[[CALayer layer],[CALayer layer],[CALayer layer]];
         _layers[2].compositingFilter=@"plusL";
+        CAShapeLayer *shadow=[CAShapeLayer layer];
+        shadow.fillColor=UIColor.clearColor.CGColor;
+        shadow.strokeColor=UIColor.clearColor.CGColor;
+        shadow.shadowColor=UIColor.blackColor.CGColor;
+        shadow.shadowOpacity=.22; shadow.shadowRadius=4.0;
+        shadow.shadowOffset=CGSizeMake(0,4);
+        CAShapeLayer *rim=[CAShapeLayer layer];
+        rim.fillColor=UIColor.clearColor.CGColor; rim.lineWidth=3.0;
+        rim.lineJoin=kCALineJoinRound; rim.lineCap=kCALineCapRound;
+        CAShapeLayer *soft=[CAShapeLayer layer];
+        soft.fillColor=UIColor.clearColor.CGColor; soft.lineWidth=8.0;
+        soft.lineJoin=kCALineJoinRound; soft.lineCap=kCALineCapRound;
+        CAShapeLayer *glow=[CAShapeLayer layer];
+        glow.fillColor=UIColor.clearColor.CGColor; glow.lineWidth=2.0;
+        glow.lineJoin=kCALineJoinRound; glow.lineCap=kCALineCapRound;
+        _fallbackLayers=@[shadow,rim,soft,glow];
         _placement=CGAffineTransformIdentity;
         _attempted=NSUIntegerMax;
-        for (CALayer *layer in _layers) {
+        for (CALayer *layer in [_layers arrayByAddingObjectsFromArray:_fallbackLayers]) {
             layer.hidden=YES;
             layer.actions=@{@"bounds":NSNull.null,@"position":NSNull.null,@"transform":NSNull.null,
-                            @"contents":NSNull.null,@"hidden":NSNull.null};
+                            @"contents":NSNull.null,@"hidden":NSNull.null,@"path":NSNull.null,
+                            @"shadowPath":NSNull.null};
         }
     }
     return self;
@@ -101,7 +122,7 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
 - (void)dealloc {
     if (_activePath) CGPathRelease(_activePath);
     if (_requestedPath) CGPathRelease(_requestedPath);
-    for (CALayer *layer in _layers) [layer removeFromSuperlayer];
+    for (CALayer *layer in [_layers arrayByAddingObjectsFromArray:_fallbackLayers]) [layer removeFromSuperlayer];
 }
 - (BOOL)prepareGlyphPath:(CGPathRef)path identity:(NSString *)identity trait:(UITraitCollection *)trait completion:(void (^)(void))completion {
     if (!path || CGPathIsEmpty(path) || !identity.length) return NO;
@@ -127,12 +148,11 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
     if (activeReady) { _completion=nil; return YES; }
     if ((_readyImages && _readyRevision==_revision) || _failures>=2) return YES;
     [self enqueueIfNeeded];
-    // HGHT changes every animation frame. Reuse this content's last good
-    // raster at the live geometry; do not hold the digit waiting for the CPU.
-    // A different time, font setting or trait must still await its own raster.
-    return compatible;
+    // A path-shaped edge fallback is available synchronously, so no mask or
+    // notification-motion frame waits for the asynchronous distance-field raster.
+    return YES;
 }
-- (void)commitGlyphPath:(CGPathRef)path transform:(CGAffineTransform)transform {
+- (void)commitGlyphPath:(CGPathRef)path transform:(CGAffineTransform)transform containerBounds:(CGRect)containerBounds {
     if (!path || !_requestedPath || !CGPathEqualToPath(_requestedPath,path)) return;
     if (_readyImages && _readyRevision==_revision) {
         CGPathRef active=CGPathRetain(path);
@@ -140,44 +160,37 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
         _activePath=active; _activeImages=_readyImages; _readyImages=nil;
         _activeIdentity=[_requestedIdentity copy];
         _activeDark=_requestedDark; _activeScale=_requestedScale;
-        // This method runs inside the same transaction that installs the body mask.
         for (NSUInteger i=0;i<_layers.count;++i) {
             _layers[i].contentsScale=_activeImages.scale;
             _layers[i].contents=_activeImages.images[i];
         }
     }
-    const BOOL compatible=_activeImages && _activePath &&
-        [_activeIdentity isEqualToString:_requestedIdentity] &&
-        _activeDark==_requestedDark && fabs(_activeScale-_requestedScale)<.001;
-    if (!compatible && _failures>=2) {
-        // A failed new minute must not inherit the preceding minute's effects.
-        if (_activePath) CGPathRelease(_activePath);
-        _activePath=NULL; _activeImages=nil; _activeIdentity=nil;
-        for (CALayer *layer in _layers) { layer.contents=nil; layer.hidden=YES; }
-    }
-    if (!compatible) return;
+    _containerBounds=containerBounds;
     _displayedGlyphBounds=CGPathGetPathBoundingBox(path);
     _placement=transform;
-    [self layoutRaster];
-    // Keep the callback while using a temporary fit. A settled frame still
-    // needs to install its precise raster when background work completes.
-    if (CGPathEqualToPath(_activePath,path)) _completion=nil;
+    const BOOL exact=_activeImages && _activePath &&
+        [_activeIdentity isEqualToString:_requestedIdentity] &&
+        _activeDark==_requestedDark && fabs(_activeScale-_requestedScale)<.001 &&
+        CGPathEqualToPath(_activePath,path);
+    _usingExactRaster=exact;
+    if (exact) {
+        for (CAShapeLayer *layer in _fallbackLayers) layer.hidden=YES;
+        [self layoutRaster];
+        _completion=nil;
+    } else {
+        for (CALayer *layer in _layers) layer.hidden=YES;
+        [self layoutFallbackForPath:path transform:transform bounds:containerBounds];
+    }
 }
+
 - (void)layoutRaster {
-    if (!_activeImages || !_activePath || CGRectIsEmpty(_displayedGlyphBounds)) return;
-    // Map the complete padded raster from its original glyph bounds to the
-    // current HGHT outline, then apply the body's one container transform.
-    // Padding must participate in this remap or the glow/shadow will drift.
-    const CGRect original=CGPathGetPathBoundingBox(_activePath);
-    if (CGRectIsEmpty(original)) return;
-    const double sx=_displayedGlyphBounds.size.width/original.size.width;
-    const double sy=_displayedGlyphBounds.size.height/original.size.height;
-    const CGRect raster=_activeImages.frame;
-    const CGRect fitted=CGRectMake(
-        _displayedGlyphBounds.origin.x+(raster.origin.x-original.origin.x)*sx,
-        _displayedGlyphBounds.origin.y+(raster.origin.y-original.origin.y)*sy,
-        raster.size.width*sx,raster.size.height*sy);
-    const CGRect frame=CGRectApplyAffineTransform(fitted,_placement);
+    if (!_usingExactRaster || !_activeImages || !_activePath) return;
+    // Only the identical current glyph may display this padded raster. Apply
+    // the body's placement directly; never remap an old outline through a bbox.
+    CGAffineTransform localPlacement=_placement;
+    localPlacement.tx-=CGRectGetMinX(_containerBounds);
+    localPlacement.ty-=CGRectGetMinY(_containerBounds);
+    const CGRect frame=CGRectApplyAffineTransform(_activeImages.frame,localPlacement);
     for (CALayer *layer in _layers) {
         layer.bounds=(CGRect){CGPointZero,frame.size};
         layer.position=CGPointMake(CGRectGetMidX(frame),CGRectGetMidY(frame));
@@ -185,24 +198,63 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
         layer.hidden=!_visible || CGRectIsEmpty(frame) || !layer.contents;
     }
 }
+- (void)layoutFallbackForPath:(CGPathRef)path transform:(CGAffineTransform)transform bounds:(CGRect)bounds {
+    if (!path || CGRectIsEmpty(bounds)) return;
+    CGAffineTransform localTransform=transform;
+    localTransform.tx-=CGRectGetMinX(bounds);
+    localTransform.ty-=CGRectGetMinY(bounds);
+    CGPathRef live=CGPathCreateCopyByTransformingPath(path,&localTransform);
+    if (!live || CGPathIsEmpty(live)) { if (live) CGPathRelease(live); return; }
+    const CGRect layerBounds=CGRectMake(0,0,bounds.size.width,bounds.size.height);
+    const CGPoint center=CGPointMake(CGRectGetMidX(bounds),CGRectGetMidY(bounds));
+    CAShapeLayer *shadow=_fallbackLayers[0], *rim=_fallbackLayers[1];
+    CAShapeLayer *soft=_fallbackLayers[2], *glow=_fallbackLayers[3];
+    for (CAShapeLayer *layer in _fallbackLayers) {
+        layer.bounds=layerBounds; layer.position=center;
+        layer.contentsScale=MAX(1,_requestedScale);
+        layer.transform=CATransform3DIdentity;
+        layer.path=live;
+    }
+    shadow.shadowPath=live;
+    rim.strokeColor=[UIColor colorWithWhite:0 alpha:(_requestedDark?.22:.13)].CGColor;
+    soft.strokeColor=[UIColor colorWithWhite:1 alpha:(_requestedDark?.10:.055)].CGColor;
+    glow.strokeColor=[UIColor colorWithWhite:1 alpha:(_requestedDark?.48:.34)].CGColor;
+    for (NSUInteger i=0;i<_layers.count;++i) _layers[i].hidden=YES;
+    for (CAShapeLayer *layer in _fallbackLayers) layer.hidden=!_visible;
+    CGPathRelease(live);
+}
 - (void)placeIn:(UIView *)container digitView:(UIView *)digit {
     CALayer *parent=container.layer;
     if (!parent || digit.layer.superlayer!=parent) return;
     [CATransaction begin]; [CATransaction setDisableActions:YES];
     NSArray<CALayer *> *siblings=parent.sublayers;
     NSUInteger i=[siblings indexOfObjectIdenticalTo:digit.layer];
-    if (i!=NSNotFound && (i==0 || siblings[i-1]!=_layers[0])) [parent insertSublayer:_layers[0] below:digit.layer];
+    BOOL before=i!=NSNotFound && i>=2 && siblings[i-2]==_layers[0] && siblings[i-1]==_fallbackLayers[0];
+    if (!before) {
+        [parent insertSublayer:_layers[0] below:digit.layer];
+        [parent insertSublayer:_fallbackLayers[0] above:_layers[0]];
+    }
     siblings=parent.sublayers; i=[siblings indexOfObjectIdenticalTo:digit.layer];
-    if (i!=NSNotFound && (i+2>=siblings.count || siblings[i+1]!=_layers[1] || siblings[i+2]!=_layers[2])) {
+    BOOL after=i!=NSNotFound && i+5<siblings.count &&
+        siblings[i+1]==_layers[1] && siblings[i+2]==_layers[2] &&
+        siblings[i+3]==_fallbackLayers[1] && siblings[i+4]==_fallbackLayers[2] &&
+        siblings[i+5]==_fallbackLayers[3];
+    if (!after) {
         [parent insertSublayer:_layers[1] above:digit.layer];
         [parent insertSublayer:_layers[2] above:_layers[1]];
+        [parent insertSublayer:_fallbackLayers[1] above:_layers[2]];
+        [parent insertSublayer:_fallbackLayers[2] above:_fallbackLayers[1]];
+        [parent insertSublayer:_fallbackLayers[3] above:_fallbackLayers[2]];
     }
     [CATransaction commit];
 }
 - (void)refreshWithTrait:(UITraitCollection *)trait visible:(BOOL)visible {
     (void)trait; // Style changes are prepared, not independently displayed here.
     _visible=visible;
-    for (CALayer *layer in _layers) layer.hidden=!visible || !layer.contents || !_activeImages;
+    for (CALayer *layer in _layers)
+        layer.hidden=!visible || !_usingExactRaster || !layer.contents;
+    for (CAShapeLayer *layer in _fallbackLayers)
+        layer.hidden=!visible || _usingExactRaster || !layer.path;
 }
 - (void)enqueueIfNeeded {
     if (_busy || !_requestedPath || _attempted==_revision || _failures>=2) return;
@@ -262,9 +314,15 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
     if (_requestedPath) CGPathRelease(_requestedPath); _requestedPath=NULL;
     _activeImages=nil; _readyImages=nil; _completion=nil;
     _activeIdentity=nil; _requestedIdentity=nil; _displayedGlyphBounds=CGRectZero;
+    _containerBounds=CGRectZero; _usingExactRaster=NO;
     _readyRevision=0; _attempted=NSUIntegerMax; _visible=NO;
-    for (CALayer *layer in _layers) {
-        layer.contents=nil; layer.hidden=YES; [layer removeFromSuperlayer];
+    for (CALayer *layer in [_layers arrayByAddingObjectsFromArray:_fallbackLayers]) {
+        layer.hidden=YES; layer.contents=nil;
+        if ([layer isKindOfClass:CAShapeLayer.class]) {
+            CAShapeLayer *shape=(CAShapeLayer *)layer;
+            shape.path=NULL; shape.shadowPath=NULL;
+        }
+        [layer removeFromSuperlayer];
     }
 }
 @end

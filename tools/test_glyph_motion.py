@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Exercise production prepare/commit/worker code with deliberately late rasters.
-No UIKit/device: real macOS CALayer/CGPath + a controlled rasterizer stand-in.
-This validates state scheduling/geometry, not measured device FPS or optics.
-"""
+"""Production edge fallback tests with non-affine multi-contour paths and late rasters."""
 from pathlib import Path
-import runpy,sys,subprocess,tempfile,unittest
-ROOT=Path(__file__).resolve().parents[1]
-extract=runpy.run_path(str(ROOT/'tools/test_font_height.py'))['extract_function']
+import runpy, shutil, sys, subprocess, tempfile, unittest
+ROOT = Path(__file__).resolve().parents[1]
+FONT = ROOT / 'resources/Clock-SFAdaptiveSoftNumeric.ttf'
+FONT_TEST = runpy.run_path(str(ROOT / 'tools/test_font_height.py'))
+extract = FONT_TEST['extract_function']
+# Reuse its exact packaged-font registration and variation descriptor, not fixtures.
+FONT_NATIVE = FONT_TEST['NATIVE_PREFIX']
 PREFIX=r'''
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
@@ -16,17 +17,37 @@ PREFIX=r'''
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
-static void require(bool ok,const char *why) { if(!ok){ fprintf(stderr,"FAIL: %s\n",why); std::exit(1); } }
 static dispatch_semaphore_t permits;
-static std::atomic<int> started{0};
-static std::atomic<int> finishCount{0};
-static std::atomic<bool> failRaster{false};
+static std::atomic<int> started{0}, finished{0}, blocked{0}, failRemaining{0};
+static std::atomic<bool> gateRaster{true};
+static std::atomic<bool> useSchedulingPixel{false};
+static int notifications=0; // Main-thread completion count, distinct from worker finish.
 enum { UIUserInterfaceStyleDark=2 };
 @interface UITraitCollection : NSObject
 @property(nonatomic) CGFloat displayScale;
 @property(nonatomic) NSInteger userInterfaceStyle;
 @end
 @implementation UITraitCollection @end
+@interface UIColor : NSObject { CGColorRef _color; }
+@property(nonatomic,readonly) CGColorRef CGColor;
++ (instancetype)clearColor;
++ (instancetype)blackColor;
++ (instancetype)whiteColor;
++ (instancetype)colorWithWhite:(CGFloat)white alpha:(CGFloat)alpha;
+@end
+@implementation UIColor
++ (instancetype)clearColor { return [self colorWithWhite:0 alpha:0]; }
++ (instancetype)blackColor { return [self colorWithWhite:0 alpha:1]; }
++ (instancetype)whiteColor { return [self colorWithWhite:1 alpha:1]; }
++ (instancetype)colorWithWhite:(CGFloat)white alpha:(CGFloat)alpha {
+    UIColor *value=[self new];
+    value->_color=CGColorCreateGenericGray(white,alpha);
+    require(value->_color!=nullptr,"real CGColor allocation");
+    return value;
+}
+- (CGColorRef)CGColor { return _color; }
+- (void)dealloc { if (_color) CGColorRelease(_color); }
+@end
 @interface UIView : NSObject
 @property(nonatomic,strong) CALayer *layer;
 @end
@@ -34,9 +55,19 @@ enum { UIUserInterfaceStyleDark=2 };
 '''
 RASTER=r'''
 static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, BOOL dark) {
-    (void)dark; ++started;
-    require(dispatch_semaphore_wait(permits,dispatch_time(DISPATCH_TIME_NOW,10*NSEC_PER_SEC))==0,"raster gate timeout");
-    if(failRaster) { ++finishCount; return nil; }
+    ++started;
+    if (gateRaster) {
+        ++blocked;
+        require(dispatch_semaphore_wait(permits,dispatch_time(DISPATCH_TIME_NOW,30*NSEC_PER_SEC))==0,"raster gate timeout: missing permit");
+        --blocked;
+    }
+    FTClockGlyphImages *result=nil;
+    if (failRemaining.load()>0) { --failRemaining; ++finished; return nil; }
+    if (!useSchedulingPixel) {
+        result=FTClockRealRasterizeGlyph(path,scale,dark);
+        ++finished; return result;
+    }
+    // Explicit 1px scheduling substitute, never used for real edge/pixel claims.
     const CGRect bounds=CGPathGetPathBoundingBox(path);
     unsigned char pixel[4]={255,255,255,255};
     CFDataRef bytes=CFDataCreate(nullptr,pixel,4);
@@ -44,11 +75,11 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
     CGColorSpaceRef colors=CGColorSpaceCreateDeviceRGB();
     CGImageRef image=CGImageCreate(1,1,8,32,4,colors,kCGImageAlphaPremultipliedLast,provider,nullptr,false,kCGRenderingIntentDefault);
     require(image!=nullptr,"test raster allocation");
-    FTClockGlyphImages *result=[FTClockGlyphImages new];
+    result=[FTClockGlyphImages new];
     result.frame=CGRectInset(bounds,-20,-20); result.scale=scale;
     id value=CFBridgingRelease(image); result.images=@[value,value,value];
     CGColorSpaceRelease(colors); CGDataProviderRelease(provider); CFRelease(bytes);
-    ++finishCount; return result;
+    ++finished; return result;
 }
 '''
 TEST=r'''
@@ -57,130 +88,227 @@ static void pump(double seconds) {
     while(deadline.timeIntervalSinceNow>0) [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.001]];
 }
 static void until(BOOL (^done)(void),const char *why) {
-    for(int i=0;i<3000 && !done();++i) pump(.001);
+    for(int i=0;i<4000 && !done();++i) pump(.001);
     require(done(),why);
 }
-static CGPathRef shape(double x,double y,double w,double h) {
-    CGMutablePathRef p=CGPathCreateMutable(); CGPathAddRect(p,nullptr,CGRectMake(x,y,w,h)); return p;
+struct Witness { CGPoint point; bool inside; };
+struct Glyph { CGPathRef path; std::vector<Witness> witnesses; };
+static Glyph glyph(FTClockFontStore *store,double height,NSString *text=@"08:80") {
+    id font=[store fontAtPointSize:75 heightAxis:height];
+    CTFontRef ct=(__bridge CTFontRef)font;
+    NSDictionary *axes=CFBridgingRelease(CTFontCopyVariation(ct));
+    require(std::abs([axes[tag(HGHT)] doubleValue]-height)<.02,"requested real HGHT variation applied");
+    CGMutablePathRef line=CGPathCreateMutable();
+    Glyph result={line,{}}; double x=0;
+    for (NSUInteger i=0;i<text.length;++i) {
+        UniChar ch=[text characterAtIndex:i]; CGGlyph g=0;
+        require(CTFontGetGlyphsForCharacters(ct,&ch,&g,1) && g,"packaged digit/colon glyph mapping");
+        CGPathRef raw=CTFontCreatePathForGlyph(ct,g,nullptr);
+        require(raw && !CGPathIsEmpty(raw),"real glyph has contours");
+        CGAffineTransform flip=CGAffineTransformMake(1,0,0,-1,x,0);
+        CGPathRef p=CGPathCreateCopyByTransformingPath(raw,&flip);
+        CGPathAddPath(line,nullptr,p);
+        CGRect b=CGPathGetPathBoundingBox(p);
+        if (ch=='0') {
+            CGPoint hole=CGPointMake(CGRectGetMidX(b),CGRectGetMidY(b));
+            require(!CGPathContainsPoint(p,nullptr,hole,false),"actual zero contains an open counter");
+            result.witnesses.push_back({hole,false});
+            bool found=false;
+            for(int j=1;j<256;++j) {
+                CGPoint ink=CGPointMake(b.origin.x+b.size.width*j/256.0,hole.y);
+                if(CGPathContainsPoint(p,nullptr,ink,false)) {
+                    result.witnesses.push_back({ink,true}); found=true; break;
+                }
+            }
+            require(found,"real zero has ink beside its counter");
+        }
+        if (ch==':') {
+            std::vector<std::pair<int,int>> runs;
+            int start=-1;
+            for(int j=0;j<=512;++j) {
+                CGPoint q=CGPointMake(CGRectGetMidX(b),b.origin.y+b.size.height*j/512.0);
+                bool ink=j<512 && CGPathContainsPoint(p,nullptr,q,false);
+                if(ink && start<0) start=j;
+                if(!ink && start>=0) { runs.push_back({start,j-1}); start=-1; }
+            }
+            require(runs.size()==2,"real colon has two separately filled dots");
+            for(auto run:runs) result.witnesses.push_back({CGPointMake(CGRectGetMidX(b),
+                b.origin.y+b.size.height*(run.first+run.second)/1024.0),true});
+            result.witnesses.push_back({CGPointMake(CGRectGetMidX(b),b.origin.y+
+                b.size.height*(runs[0].second+runs[1].first)/1024.0),false});
+        }
+        CGSize advance={}; CTFontGetAdvancesForGlyphs(ct,kCTFontOrientationHorizontal,&g,&advance,1);
+        x+=advance.width;
+        CGPathRelease(raw); CGPathRelease(p);
+    }
+    require(result.witnesses.size()>=5,"real digit holes and colon witnesses exist");
+    return result;
+}
+static void checkWitnesses(CGPathRef path,const Glyph &g,CGAffineTransform t,CGRect bounds) {
+    t.tx-=bounds.origin.x; t.ty-=bounds.origin.y;
+    CGPathRef placed=CGPathCreateCopyByTransformingPath(path,&t);
+    require(placed!=nullptr,"current real font path transforms into the rendered container");
+    for(auto witness:g.witnesses) {
+        CGPoint q=CGPointApplyAffineTransform(witness.point,t);
+        require(bool(CGPathContainsPoint(placed,nullptr,q,false))==witness.inside,
+                "current transformed outline preserves real colon dots, gap and digit holes");
+    }
+    CGPathRelease(placed);
 }
 static NSArray<CALayer*> *layers(FTClockGlyphEffects *f) { return [f valueForKey:@"layers"]; }
-static void assertGeometry(FTClockGlyphEffects *f,CGRect source,CGRect target,CGAffineTransform placement) {
-    auto all=layers(f); require(all.count==3,"three native layers retained");
-    double sx=target.size.width/source.size.width,sy=target.size.height/source.size.height;
-    CGRect expected=CGRectMake(target.origin.x-20*sx,target.origin.y-20*sy,
-                              (source.size.width+40)*sx,(source.size.height+40)*sy);
-    expected=CGRectApplyAffineTransform(expected,placement);
-    for(CALayer *l in all) {
-        require(l.contents!=nil,"no blank interim glow/shadow");
-        CGRect a=l.frame;
-        require(fabs(a.origin.x-expected.origin.x)<.00001 && fabs(a.origin.y-expected.origin.y)<.00001 &&
-                fabs(a.size.width-expected.size.width)<.00001 && fabs(a.size.height-expected.size.height)<.00001,
-                "full padded raster follows the same live placement");
-    }
+static NSArray<CAShapeLayer*> *fallback(FTClockGlyphEffects *f) { return [f valueForKey:@"fallbackLayers"]; }
+static CGPathRef expectedPath(CGPathRef p,CGAffineTransform t,CGRect bounds) {
+    t.tx-=CGRectGetMinX(bounds); t.ty-=CGRectGetMinY(bounds);
+    return CGPathCreateCopyByTransformingPath(p,&t);
 }
-int main() { @autoreleasepool {
+static void assertCurrentContour(FTClockGlyphEffects *f,CGPathRef p,CGAffineTransform t,CGRect bounds) {
+    auto edge=fallback(f); auto raster=layers(f);
+    require(edge.count==4 && raster.count==3,"vector edge and exact raster layers exist");
+    CGPathRef expected=expectedPath(p,t,bounds);
+    require(expected!=nullptr,"expected path transform");
+    for(CAShapeLayer *layer in edge) {
+        require(!layer.hidden,"current-path fallback edge remains visible during motion");
+        require(layer.path && CGPathEqualToPath(layer.path,expected),"every fallback edge uses current transformed contour");
+    }
+    require(edge[0].shadowPath && CGPathEqualToPath(edge[0].shadowPath,expected),"shadow follows current contour, not old bbox");
+    for(CALayer *layer in raster) require(layer.hidden,"old SDF edge bitmap never stretches across different HGHT contour");
+    CGPathRelease(expected);
+}
+static void assertLayerOrder(FTClockGlyphEffects *f,CALayer *digit) {
+    NSArray<CALayer*> *siblings=digit.superlayer.sublayers;
+    NSUInteger i=[siblings indexOfObjectIdenticalTo:digit];
+    auto r=layers(f); auto v=fallback(f);
+    require(i>=2 && siblings[i-2]==r[0] && siblings[i-1]==v[0],"shadow pair stays immediately below the body glyph");
+    require(i+5<siblings.count && siblings[i+1]==r[1] && siblings[i+2]==r[2] &&
+        siblings[i+3]==v[1] && siblings[i+4]==v[2] && siblings[i+5]==v[3],
+        "rim and glow pairs stay immediately above the body glyph");
+}
+static void assertExactRaster(FTClockGlyphEffects *f) {
+    for(CALayer *layer in layers(f)) require(!layer.hidden && layer.contents,"exact current raster displayed");
+    for(CALayer *layer in fallback(f)) require(layer.hidden,"vector fallback atomically leaves when exact raster arrives");
+}
+int main(int argc,const char **argv) { @autoreleasepool {
+    require(argc==2,"bundled font path argument");
     permits=dispatch_semaphore_create(0);
+    gateRaster=false;
+    FTClockFontStore *store=[[FTClockFontStore alloc] initWithURL:[NSURL fileURLWithPath:[NSString stringWithUTF8String:argv[1]]]];
     UITraitCollection *trait=[UITraitCollection new]; trait.displayScale=3; trait.userInterfaceStyle=1;
     FTClockGlyphEffects *f=[FTClockGlyphEffects new];
-    CGPathRef full=shape(3,5,100,180),small=shape(1,2,98,90),mid=shape(2,3,99,120);
-    __block int callbacks=0;
-    void (^notify)(void)=^{++callbacks;};
-    CGAffineTransform T=CGAffineTransformMake(1,0,0,.9,50,40);
-    require(![f prepareGlyphPath:full identity:@"11:33|font" trait:trait completion:notify],"first raster waits safely");
-    until(^BOOL{return started>=1;},"initial worker starts"); dispatch_semaphore_signal(permits);
-    until(^BOOL{return callbacks>=1;},"initial raster staged");
-    require([f prepareGlyphPath:full identity:@"11:33|font" trait:trait completion:notify],"initial raster ready");
-    [f commitGlyphPath:full transform:T]; [f refreshWithTrait:trait visible:YES];
-    assertGeometry(f,CGPathGetPathBoundingBox(full),CGPathGetPathBoundingBox(full),T);
-    // The worker is blocked: every displayed height must STILL commit now.
-    require([f prepareGlyphPath:small identity:@"11:33|font" trait:trait completion:notify],"height motion must not wait for raster");
-    until(^BOOL{return started>=2;},"held motion worker starts");
+    CGRect bounds=CGRectMake(37,19,300,700);
+    UIView *container=[UIView new], *digit=[UIView new];
+    container.layer=[CALayer layer]; digit.layer=[CALayer layer];
+    container.layer.bounds=bounds;
+    [container.layer addSublayer:digit.layer];
+    [f placeIn:container digitView:digit]; assertLayerOrder(f,digit.layer);
+    // Nonzero bounds origin catches coordinate mismatches between the body
+    // mask, the same-level edge layers, and their shared placement transform.
+    Glyph full=glyph(store,300), prior=glyph(store,260), reduced=glyph(store,140);
+    void (^exactReady)(void)=^{++notifications;};
+    CGAffineTransform T=CGAffineTransformMake(1,0,0,.94,72,80);
+    require([f prepareGlyphPath:full.path identity:@"23:25|font" trait:trait completion:exactReady],"initial outline submits without waiting");
+    [f commitGlyphPath:full.path transform:T containerBounds:bounds]; [f refreshWithTrait:trait visible:YES];
+    checkWitnesses(full.path,full,T,bounds); assertCurrentContour(f,full.path,T,bounds);
+    // First install a real production SDF from the bundled font. The next HGHT
+    // must hide this old exact bitmap as soon as its different path is committed.
+    gateRaster=false;
+    until(^BOOL{return notifications>0;},"initial exact font raster callback"); pump(.01);
+    [f commitGlyphPath:full.path transform:T containerBounds:bounds]; assertExactRaster(f);
+    require([f prepareGlyphPath:prior.path identity:@"23:25|font" trait:trait completion:exactReady],"new HGHT submits against same content identity");
+    [f commitGlyphPath:prior.path transform:T containerBounds:bounds];
+    checkWitnesses(prior.path,prior,T,bounds); assertCurrentContour(f,prior.path,T,bounds);
+    until(^BOOL{return notifications>1;},"prior HGHT exact raster callback"); pump(.01);
+    [f commitGlyphPath:prior.path transform:T containerBounds:bounds]; assertExactRaster(f);
+
+    // Hold one real-font raster in flight while every new HGHT frame changes
+    // its own counter, colon-dot spacing, and stroke contour.
+    gateRaster=true;
+    Glyph final=glyph(store,180); int callbackBase=notifications;
+    require([f prepareGlyphPath:final.path identity:@"23:25|font" trait:trait completion:^{++notifications;}],"motion starts while effects raster is outstanding");
+    [f commitGlyphPath:final.path transform:T containerBounds:bounds];
+    assertCurrentContour(f,final.path,T,bounds);
+    until(^BOOL{return blocked>0;},"controlled raster is blocked");
     for(int frame=0;frame<120;++frame) {
-        double h=90+30*sin(frame*.09),x=1+.2*sin(frame*.05);
-        CGPathRef live=shape(x,2,98,h);
-        require([f prepareGlyphPath:live identity:@"11:33|font" trait:trait completion:notify],"every 120Hz animation frame is nonblocking");
-        [f commitGlyphPath:live transform:T];
-        assertGeometry(f,CGPathGetPathBoundingBox(full),CGPathGetPathBoundingBox(live),T);
-        CGPathRelease(live);
+        double height=105+165*(.5+.5*sin(frame*.09));
+        Glyph live=glyph(store,height);
+        require([f prepareGlyphPath:live.path identity:@"23:25|font" trait:trait completion:^{++notifications;}],"HGHT motion never waits for the worker");
+        [f commitGlyphPath:live.path transform:T containerBounds:bounds];
+        checkWitnesses(live.path,live,T,bounds); assertCurrentContour(f,live.path,T,bounds);
+        CGPathRelease(live.path);
     }
-    require([f prepareGlyphPath:mid identity:@"11:33|font" trait:trait completion:notify],"retarget latest shape");
-    [f commitGlyphPath:mid transform:T]; int old=callbacks;
-    dispatch_semaphore_signal(permits); // obsolete small raster, not latest mid
-    until(^BOOL{return started>=3;},"obsolete result triggers latest coalesced request");
-    require(callbacks==old,"obsolete raster never installs or publishes");
-    assertGeometry(f,CGPathGetPathBoundingBox(full),CGPathGetPathBoundingBox(mid),T);
-    dispatch_semaphore_signal(permits);
-    until(^BOOL{return callbacks>old;},"final precise raster callback survives temporary commits");
-    require([f prepareGlyphPath:mid identity:@"11:33|font" trait:trait completion:notify],"final precise raster ready");
-    [f commitGlyphPath:mid transform:T];
-    assertGeometry(f,CGPathGetPathBoundingBox(mid),CGPathGetPathBoundingBox(mid),T);
-    // Identical bounds from another minute must not inherit the old digit.
-    int begin=started; old=callbacks;
-    require(![f prepareGlyphPath:mid identity:@"11:34|font" trait:trait completion:notify],"new minute waits for its own raster");
-    until(^BOOL{return started>begin;},"minute worker starts"); dispatch_semaphore_signal(permits);
-    until(^BOOL{return callbacks>old;},"minute ready");
-    require([f prepareGlyphPath:mid identity:@"11:34|font" trait:trait completion:notify],"new minute exact ready");
-    [f commitGlyphPath:mid transform:T];
-    trait.userInterfaceStyle=UIUserInterfaceStyleDark; begin=started; old=callbacks;
-    require(![f prepareGlyphPath:mid identity:@"11:34|font" trait:trait completion:notify],"trait changes cannot reuse old style");
-    until(^BOOL{return started>begin;},"trait worker starts"); dispatch_semaphore_signal(permits);
-    until(^BOOL{return callbacks>old;},"trait ready");
-    require([f prepareGlyphPath:mid identity:@"11:34|font" trait:trait completion:notify],"dark raster exact ready");
-    [f commitGlyphPath:mid transform:T];
-    // Allocation failure budget follows content/style, even as geometry changes.
-    failRaster=true; begin=started; old=callbacks;
-    require(![f prepareGlyphPath:small identity:@"11:35|font" trait:trait completion:notify],"new minute starts a fresh failure budget");
-    until(^BOOL{return started>begin;},"first failed worker starts");
-    require(![f prepareGlyphPath:mid identity:@"11:35|font" trait:trait completion:notify],"first failed request becomes obsolete");
-    dispatch_semaphore_signal(permits);
-    until(^BOOL{return started>begin+1;},"failure retries the latest moving geometry");
-    require(![f prepareGlyphPath:full identity:@"11:35|font" trait:trait completion:notify],"second failed request also becomes obsolete");
-    dispatch_semaphore_signal(permits);
-    until(^BOOL{return callbacks>old;},"moving geometry still reaches failure fallback");
-    require([f prepareGlyphPath:full identity:@"11:35|font" trait:trait completion:notify],"new body can commit after bounded failures");
-    [f commitGlyphPath:full transform:T];
-    for(CALayer *l in layers(f)) require(l.contents==nil && l.hidden,"failed new minute cannot inherit old lighting");
-    // A new content identity can recover normally after the fallback.
-    failRaster=false; begin=started; old=callbacks;
-    require(![f prepareGlyphPath:full identity:@"11:36|font" trait:trait completion:notify],"next minute resets the failure budget");
-    until(^BOOL{return started>begin;},"recovery worker starts"); dispatch_semaphore_signal(permits);
-    until(^BOOL{return callbacks>old;},"recovery raster staged");
-    require([f prepareGlyphPath:full identity:@"11:36|font" trait:trait completion:notify],"recovered exact raster ready");
-    [f commitGlyphPath:full transform:T]; [f refreshWithTrait:trait visible:YES];
-    assertGeometry(f,CGPathGetPathBoundingBox(full),CGPathGetPathBoundingBox(full),T);
-    // Reset while work is in flight: late completion must not resurrect layers.
-    begin=started; old=callbacks;
-    require([f prepareGlyphPath:small identity:@"11:36|font" trait:trait completion:notify],"same dark content retargets");
-    until(^BOOL{return started>begin;},"reset worker starts"); [f reset];
-    int finished=finishCount; dispatch_semaphore_signal(permits);
-    until(^BOOL{return finishCount>finished;},"reset job finishes"); pump(.03);
-    require(callbacks==old,"reset invalidates outstanding callback");
-    for(CALayer *l in layers(f)) require(l.contents==nil && l.hidden,"reset cannot resurrect imagery");
-    CGPathRelease(full);CGPathRelease(small);CGPathRelease(mid);
-    puts("PASS: 120 nonblocking motion commits; padded geometry; obsolete result rejection; final exact callback; minute/trait isolation; moving allocation failures; recovery; reset in flight");
+    final=glyph(store,126);
+    require([f prepareGlyphPath:final.path identity:@"23:25|font" trait:trait completion:^{++notifications;}],"settled HGHT path becomes latest requested revision");
+    [f commitGlyphPath:final.path transform:T containerBounds:bounds];
+    checkWitnesses(final.path,final,T,bounds); assertCurrentContour(f,final.path,T,bounds);
+    gateRaster=false; dispatch_semaphore_signal(permits);
+    until(^BOOL{return notifications>callbackBase;},"stale worker rejected and latest exact raster committed");
+    [f commitGlyphPath:final.path transform:T containerBounds:bounds]; assertExactRaster(f);
+
+    Glyph next=glyph(store,205); callbackBase=notifications;
+    require([f prepareGlyphPath:next.path identity:@"23:26|font" trait:trait completion:^{++notifications;}],"new minute uses its own contour");
+    [f commitGlyphPath:next.path transform:T containerBounds:bounds];
+    checkWitnesses(next.path,next,T,bounds); assertCurrentContour(f,next.path,T,bounds);
+    until(^BOOL{return notifications>callbackBase;},"new minute exact raster callback");
+    [f commitGlyphPath:next.path transform:T containerBounds:bounds]; assertExactRaster(f);
+
+    // Trait change invalidates old contents but keeps current outline edges live.
+    trait.userInterfaceStyle=UIUserInterfaceStyleDark;
+    Glyph dark=glyph(store,170); callbackBase=notifications;
+    require([f prepareGlyphPath:dark.path identity:@"23:26|font" trait:trait completion:^{++notifications;}],"dark style creates a fresh generation");
+    [f commitGlyphPath:dark.path transform:T containerBounds:bounds];
+    checkWitnesses(dark.path,dark,T,bounds); assertCurrentContour(f,dark.path,T,bounds);
+    until(^BOOL{return notifications>callbackBase;},"dark precise raster callback");
+    [f commitGlyphPath:dark.path transform:T containerBounds:bounds]; assertExactRaster(f);
+
+    // Two allocation failures must not hide the current contour or reuse SDF.
+    failRemaining=2; Glyph failed=glyph(store,160); callbackBase=notifications;
+    require([f prepareGlyphPath:failed.path identity:@"23:27|font" trait:trait completion:^{++notifications;}],"failure path submitted");
+    [f commitGlyphPath:failed.path transform:T containerBounds:bounds];
+    checkWitnesses(failed.path,failed,T,bounds); assertCurrentContour(f,failed.path,T,bounds);
+    until(^BOOL{return notifications>callbackBase;},"bounded retry failure callback");
+    [f commitGlyphPath:failed.path transform:T containerBounds:bounds]; assertCurrentContour(f,failed.path,T,bounds);
+    Glyph recovered=glyph(store,150); callbackBase=notifications;
+    require([f prepareGlyphPath:recovered.path identity:@"23:28|font" trait:trait completion:^{++notifications;}],"new content generation retries after prior failures");
+    [f commitGlyphPath:recovered.path transform:T containerBounds:bounds]; assertCurrentContour(f,recovered.path,T,bounds);
+    until(^BOOL{return notifications>callbackBase;},"recovered generation gets exact raster");
+    [f commitGlyphPath:recovered.path transform:T containerBounds:bounds]; assertExactRaster(f);
+
+    // Reset must invalidate a blocked raster before it returns to the main queue.
+    gateRaster=true; Glyph pending=glyph(store,145); callbackBase=notifications;
+    int beforeResetFinish=finished.load();
+    require([f prepareGlyphPath:pending.path identity:@"23:29|font" trait:trait completion:^{++notifications;}],"reset test path accepted");
+    [f commitGlyphPath:pending.path transform:T containerBounds:bounds];
+    assertCurrentContour(f,pending.path,T,bounds); until(^BOOL{return blocked>0;},"reset worker blocked");
+    [f reset]; gateRaster=false; dispatch_semaphore_signal(permits);
+    until(^BOOL{return finished>beforeResetFinish;},"obsolete reset worker returns"); pump(.02);
+    for(CALayer *layer in layers(f)) require(layer.contents==nil && layer.hidden,"reset clears old SDF");
+    for(CAShapeLayer *layer in fallback(f)) require(layer.path==NULL && layer.hidden,"reset clears path edges");
+    CGPathRelease(full.path);CGPathRelease(prior.path);CGPathRelease(reduced.path);CGPathRelease(final.path);
+    CGPathRelease(next.path);CGPathRelease(dark.path);CGPathRelease(failed.path);CGPathRelease(recovered.path);CGPathRelease(pending.path);
+    puts("PASS: bundled HGHT contours with zero counters and colon dots; 120 nonblocking edge commits under a delayed worker; stale exact raster suppression; atomic exact replacement; failure, recovery, trait, minute and reset");
 } return 0; }
 '''
 def native_source():
     source=(ROOT/'src/FTClockGlyphEffects.mm').read_text()
     function=extract(source,'FTClockRasterizeGlyph')
-    source=source.replace(function,RASTER)
+    production=function.replace('FTClockRasterizeGlyph','FTClockRealRasterizeGlyph',1)
+    source=source.replace(function,production+'\n'+RASTER)
     header=(ROOT/'src/FTClockGlyphEffects.h').read_text().replace('#pragma once','').replace('#import <UIKit/UIKit.h>','')
-    source=source.replace('#import "FTClockGlyphEffects.h"',PREFIX+'\n'+header)
+    source=source.replace('#import "FTClockGlyphEffects.h"',FONT_NATIVE+'\n'+PREFIX+'\n'+header)
     return source+'\n'+TEST
-class MotionTests(unittest.TestCase):
-    def test_extract_production_not_a_rewritten_state_machine(self):
+class EdgeTests(unittest.TestCase):
+    def test_source_keeps_exact_font_and_motion_but_has_current_contour_fallback(self):
         s=native_source()
-        for value in ['return compatible;', '_requestedIdentity', 'same dark content retargets', 'final precise raster callback']:
-            self.assertIn(value,s)
-    @unittest.skipUnless(sys.platform=='darwin','native CALayer async regression requires macOS Apple frameworks')
-    def test_late_raster_never_blocks_geometry(self):
-        with tempfile.TemporaryDirectory(prefix='clock-motion-test-') as td:
-            source=Path(td)/'motion.mm';binary=Path(td)/'motion';source.write_text(native_source())
-            cmd=['xcrun','--sdk','macosx','clang++','-std=c++17','-fobjc-arc','-fblocks','-O1',
-                 '-I',str(ROOT/'src'),str(source),'-framework','Foundation','-framework','CoreGraphics','-framework','QuartzCore','-o',str(binary)]
+        for x in ['layoutFallbackForPath:path transform:transform bounds:containerBounds','shadow.shadowPath=live','CGPathEqualToPath(_activePath,path)','return YES;']:
+            self.assertIn(x,s)
+        self.assertNotIn('CGRectApplyAffineTransform(fitted,_placement)',s)
+    @unittest.skipUnless(sys.platform=='darwin','native QuartzCore edge regression requires macOS Apple frameworks')
+    def test_non_affine_edges_follow_current_path_when_raster_is_late(self):
+        with tempfile.TemporaryDirectory(prefix='clock-edge-test-') as td:
+            source=Path(td)/'edge.mm';binary=Path(td)/'edge';source.write_text(native_source())
+            cmd=['xcrun','--sdk','macosx','clang++','-std=c++17','-fobjc-arc','-fblocks','-O1','-I',str(ROOT/'src'),str(source),'-framework','Foundation','-framework','CoreGraphics','-framework','CoreText','-framework','QuartzCore','-o',str(binary)]
             built=subprocess.run(cmd,capture_output=True,text=True,timeout=120)
             self.assertEqual(built.returncode,0,built.stdout+built.stderr)
-            run=subprocess.run([str(binary)],capture_output=True,text=True,timeout=60)
-            print(run.stdout,flush=True)
-            self.assertEqual(run.returncode,0,run.stdout+run.stderr)
+            result=subprocess.run([str(binary),str(FONT)],capture_output=True,text=True,timeout=120)
+            print(result.stdout,flush=True)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 if __name__=='__main__':unittest.main(verbosity=2)

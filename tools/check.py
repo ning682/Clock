@@ -59,16 +59,18 @@ assert 'nearest,&fittedHeight,NULL,NULL,NULL' in state
 identity=state.split('NSString *identity=font ?',1)[1].split(' : nil;',1)[0]
 assert 'contentIdentity stringByAppendingFormat:@"|%.17g",fittedHeight' in identity
 assert 'self.glyphContentIdentity=contentIdentity' in state
-assert control['Version']=='1.0.8'
+assert control['Version']=='1.0.9'
 assert 'prepareGlyphPath:' in effects and 'commitGlyphPath:' in effects
-assert 'CGRectApplyAffineTransform(fitted,_placement)' in effects
-assert 'return compatible;' in effects
-assert '[_activeIdentity isEqualToString:identity]' in effects
-assert 'if (CGPathEqualToPath(_activePath,path)) _completion=nil' in effects
+assert '_usingExactRaster=exact' in effects
+assert '[_activeIdentity isEqualToString:_requestedIdentity]' in effects
+assert 'CGPathEqualToPath(_activePath,path)' in effects
+assert 'if (!_usingExactRaster || !_activeImages || !_activePath) return;' in effects
 assert 'identity:self.glyphContentIdentity' in state
-assert 'raster.origin.y-original.origin.y' in effects
 assert '[self.glyphEffects prepareGlyphPath:path' in state
-assert '[self.glyphEffects commitGlyphPath:path transform:placement]' in state
+assert '[self.glyphEffects commitGlyphPath:path transform:placement containerBounds:frame]' in state
+assert 'layoutFallbackForPath:path transform:transform bounds:containerBounds' in effects
+assert 'shadow.shadowPath=live' in effects
+assert 'CGRectApplyAffineTransform(fitted,_placement)' not in effects
 assert 'effectsIdentity' in state and 'nearest' not in identity
 font_call=state.split('UIFont *font=FTClockCoreRenderFont(',1)[1].split(');',1)[0]
 assert 'nearest,&fittedHeight' in font_call and 'DBL_MAX' not in font_call
