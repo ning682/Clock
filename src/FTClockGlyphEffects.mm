@@ -69,12 +69,14 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
 
 @interface FTClockGlyphEffects () {
     CGPathRef _activePath, _requestedPath;
+    NSString *_activeIdentity, *_requestedIdentity;
+    CGRect _displayedGlyphBounds;
     FTClockGlyphImages *_activeImages, *_readyImages;
     NSArray<CALayer *> *_layers;
     CGAffineTransform _placement;
     BOOL _visible, _busy, _requestedDark, _activeDark;
     CGFloat _requestedScale, _activeScale;
-    NSUInteger _revision, _readyRevision, _attempted, _failures;
+    NSUInteger _revision, _readyRevision, _attempted, _failures, _generation;
     void (^_completion)(void);
 }
 - (void)enqueueIfNeeded;
@@ -101,26 +103,34 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
     if (_requestedPath) CGPathRelease(_requestedPath);
     for (CALayer *layer in _layers) [layer removeFromSuperlayer];
 }
-- (BOOL)prepareGlyphPath:(CGPathRef)path trait:(UITraitCollection *)trait completion:(void (^)(void))completion {
-    if (!path || CGPathIsEmpty(path)) return NO;
+- (BOOL)prepareGlyphPath:(CGPathRef)path identity:(NSString *)identity trait:(UITraitCollection *)trait completion:(void (^)(void))completion {
+    if (!path || CGPathIsEmpty(path) || !identity.length) return NO;
     const CGFloat nativeScale=trait.displayScale;
     const CGFloat scale=nativeScale>=1 ? std::min(nativeScale,CGFloat(3)) : 2;
     const BOOL dark=trait.userInterfaceStyle==UIUserInterfaceStyleDark;
-    const BOOL sameRequest=_requestedPath && CGPathEqualToPath(_requestedPath,path) &&
+    const BOOL sameGeneration=_requestedPath && [_requestedIdentity isEqualToString:identity] &&
         _requestedDark==dark && fabs(_requestedScale-scale)<.001;
+    const BOOL sameRequest=sameGeneration && CGPathEqualToPath(_requestedPath,path);
+    if (!sameGeneration) { ++_generation; _failures=0; }
     if (!sameRequest) {
         CGPathRef request=CGPathRetain(path);
         if (_requestedPath) CGPathRelease(_requestedPath);
-        _requestedPath=request; _requestedDark=dark; _requestedScale=scale;
-        ++_revision; _readyImages=nil; _readyRevision=0; _failures=0;
+        _requestedPath=request; _requestedIdentity=[identity copy];
+        _requestedDark=dark; _requestedScale=scale;
+        ++_revision; _readyImages=nil; _readyRevision=0;
     }
     _completion=[completion copy];
-    const BOOL activeReady=_activePath && _activeImages && CGPathEqualToPath(_activePath,path) &&
+    const BOOL compatible=_activePath && _activeImages &&
+        [_activeIdentity isEqualToString:identity] &&
         _activeDark==dark && fabs(_activeScale-scale)<.001;
+    const BOOL activeReady=compatible && CGPathEqualToPath(_activePath,path);
     if (activeReady) { _completion=nil; return YES; }
     if ((_readyImages && _readyRevision==_revision) || _failures>=2) return YES;
     [self enqueueIfNeeded];
-    return NO;
+    // HGHT changes every animation frame. Reuse this content's last good
+    // raster at the live geometry; do not hold the digit waiting for the CPU.
+    // A different time, font setting or trait must still await its own raster.
+    return compatible;
 }
 - (void)commitGlyphPath:(CGPathRef)path transform:(CGAffineTransform)transform {
     if (!path || !_requestedPath || !CGPathEqualToPath(_requestedPath,path)) return;
@@ -128,6 +138,7 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
         CGPathRef active=CGPathRetain(path);
         if (_activePath) CGPathRelease(_activePath);
         _activePath=active; _activeImages=_readyImages; _readyImages=nil;
+        _activeIdentity=[_requestedIdentity copy];
         _activeDark=_requestedDark; _activeScale=_requestedScale;
         // This method runs inside the same transaction that installs the body mask.
         for (NSUInteger i=0;i<_layers.count;++i) {
@@ -135,24 +146,38 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
             _layers[i].contents=_activeImages.images[i];
         }
     }
-    if ((!_activeImages || !_activePath || !CGPathEqualToPath(_activePath,path) ||
-         _activeDark!=_requestedDark || fabs(_activeScale-_requestedScale)>=.001) && _failures>=2) {
-        // Under sustained allocation failure the current time still updates;
-        // never present a previous minute's effects on the new outline.
+    const BOOL compatible=_activeImages && _activePath &&
+        [_activeIdentity isEqualToString:_requestedIdentity] &&
+        _activeDark==_requestedDark && fabs(_activeScale-_requestedScale)<.001;
+    if (!compatible && _failures>=2) {
+        // A failed new minute must not inherit the preceding minute's effects.
         if (_activePath) CGPathRelease(_activePath);
-        _activePath=NULL; _activeImages=nil;
+        _activePath=NULL; _activeImages=nil; _activeIdentity=nil;
         for (CALayer *layer in _layers) { layer.contents=nil; layer.hidden=YES; }
     }
-    if (!_activeImages || !_activePath || !CGPathEqualToPath(_activePath,path)) return;
+    if (!compatible) return;
+    _displayedGlyphBounds=CGPathGetPathBoundingBox(path);
     _placement=transform;
     [self layoutRaster];
-    _completion=nil;
+    // Keep the callback while using a temporary fit. A settled frame still
+    // needs to install its precise raster when background work completes.
+    if (CGPathEqualToPath(_activePath,path)) _completion=nil;
 }
 - (void)layoutRaster {
-    if (!_activeImages) return;
-    // T is in container coordinates and maps the complete padded bitmap, not
-    // just its glyph bounds. No extra digit origin, inferred bbox ratio or flip.
-    const CGRect frame=CGRectApplyAffineTransform(_activeImages.frame,_placement);
+    if (!_activeImages || !_activePath || CGRectIsEmpty(_displayedGlyphBounds)) return;
+    // Map the complete padded raster from its original glyph bounds to the
+    // current HGHT outline, then apply the body's one container transform.
+    // Padding must participate in this remap or the glow/shadow will drift.
+    const CGRect original=CGPathGetPathBoundingBox(_activePath);
+    if (CGRectIsEmpty(original)) return;
+    const double sx=_displayedGlyphBounds.size.width/original.size.width;
+    const double sy=_displayedGlyphBounds.size.height/original.size.height;
+    const CGRect raster=_activeImages.frame;
+    const CGRect fitted=CGRectMake(
+        _displayedGlyphBounds.origin.x+(raster.origin.x-original.origin.x)*sx,
+        _displayedGlyphBounds.origin.y+(raster.origin.y-original.origin.y)*sy,
+        raster.size.width*sx,raster.size.height*sy);
+    const CGRect frame=CGRectApplyAffineTransform(fitted,_placement);
     for (CALayer *layer in _layers) {
         layer.bounds=(CGRect){CGPointZero,frame.size};
         layer.position=CGPointMake(CGRectGetMidX(frame),CGRectGetMidY(frame));
@@ -183,6 +208,7 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
     if (_busy || !_requestedPath || _attempted==_revision || _failures>=2) return;
     _busy=YES;
     const NSUInteger revision=_attempted=_revision;
+    const NSUInteger generation=_generation;
     const CGFloat scale=_requestedScale; const BOOL dark=_requestedDark;
     CGPathRef path=CGPathRetain(_requestedPath);
     static dispatch_queue_t queue; static dispatch_once_t once;
@@ -198,38 +224,44 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
             dispatch_async(dispatch_get_main_queue(),^{
                 FTClockGlyphEffects *strong=weakSelf; if (!strong) return;
                 strong->_busy=NO;
-                if (revision==strong->_revision && strong->_requestedPath) {
-                    if (result) {
-                        // Staging is deliberately invisible. The host chooses the
-                        // latest placement and commits body plus all effects.
-                        strong->_readyImages=result; strong->_readyRevision=revision;
-                        void (^done)(void)=strong->_completion;
-                        if (done) done();
+                if (generation!=strong->_generation || !strong->_requestedPath) {
+                    [strong enqueueIfNeeded]; return;
+                }
+                if (!result) {
+                    // A path may already be obsolete while its allocation failure
+                    // still belongs to this content/style. Motion must not erase
+                    // the failure budget and freeze an incompatible old minute.
+                    ++strong->_failures;
+                    if (strong->_failures<2) {
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,100*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+                            FTClockGlyphEffects *retry=weakSelf;
+                            if (retry && retry->_generation==generation && !retry->_busy &&
+                                !(retry->_readyImages && retry->_readyRevision==retry->_revision)) {
+                                retry->_attempted=NSUIntegerMax; [retry enqueueIfNeeded];
+                            }
+                        });
                     } else {
-                        ++strong->_failures;
-                        if (strong->_failures<2) {
-                            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,100*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-                                FTClockGlyphEffects *retry=weakSelf;
-                                if (retry && retry->_revision==revision) {
-                                    retry->_attempted=NSUIntegerMax; [retry enqueueIfNeeded];
-                                }
-                            });
-                        } else {
-                            void (^done)(void)=strong->_completion;
-                            strong->_completion=nil;
-                            if (done) done();
-                        }
+                        void (^done)(void)=strong->_completion;
+                        strong->_completion=nil;
+                        if (done) done();
                     }
+                } else if (revision==strong->_revision) {
+                    // Only an exact current revision can stage successful images.
+                    strong->_failures=0;
+                    strong->_readyImages=result; strong->_readyRevision=revision;
+                    void (^done)(void)=strong->_completion;
+                    if (done) done();
                 } else [strong enqueueIfNeeded];
             });
         }
     });
 }
 - (void)reset {
-    ++_revision;
+    ++_revision; ++_generation; _failures=0;
     if (_activePath) CGPathRelease(_activePath); _activePath=NULL;
     if (_requestedPath) CGPathRelease(_requestedPath); _requestedPath=NULL;
     _activeImages=nil; _readyImages=nil; _completion=nil;
+    _activeIdentity=nil; _requestedIdentity=nil; _displayedGlyphBounds=CGRectZero;
     _readyRevision=0; _attempted=NSUIntegerMax; _visible=NO;
     for (CALayer *layer in _layers) {
         layer.contents=nil; layer.hidden=YES; [layer removeFromSuperlayer];

@@ -124,6 +124,7 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
 @interface FTClockState ()
 @property(nonatomic,strong) FTClockGlyphEffects *glyphEffects;
 @property(nonatomic,copy) NSString *effectsIdentity;
+@property(nonatomic,copy) NSString *glyphContentIdentity;
 @property(nonatomic,strong) UIBezierPath *canonicalGlyph;
 @property(nonatomic) double canonicalAdvance;
 @property(nonatomic) double obstacleCeiling;
@@ -230,7 +231,7 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
     self.complicationLayoutShift=0.0; self.complicationRow=nil;
     [FTClockCoreRenderContainer(self.host) setNeedsLayout];
     self.lastSignature=nil; self.lastFontDiagnostic=nil;
-    self.effectsIdentity=nil; self.canonicalGlyph=nil; self.canonicalAdvance=0; self.obstacleSampleTime=0; self.pullBlurKnown=NO; self.pullBlurActive=NO;
+    self.effectsIdentity=nil; self.glyphContentIdentity=nil; self.canonicalGlyph=nil; self.canonicalAdvance=0; self.obstacleSampleTime=0; self.pullBlurKnown=NO; self.pullBlurActive=NO;
     [CATransaction commit];
 }
 
@@ -352,10 +353,11 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
         double fittedHeight=FTClockCoreAxisValue(@"height");
         UIFont *font=FTClockCoreRenderFont(FTClockFontStore.shared,self.previousFont,text,source,
             nearest,&fittedHeight,NULL,NULL,NULL);
-        NSString *identity=font ? [NSString stringWithFormat:@"%@|%@|%.17g|%.17g|%.17g|%.17g|%.17g|%.17g",
+        NSString *contentIdentity=[NSString stringWithFormat:@"%@|%@|%.17g|%.17g|%.17g|%.17g|%.17g|%.17g",
             text,self.previousFont.fontName,self.previousFont.pointSize,sizeScale,
             FTClockCoreAxisValue(@"weight"),FTClockCoreAxisValue(@"width"),
-            fittedHeight,FTClockCoreAxisValue(@"softness")] : nil;
+            FTClockCoreAxisValue(@"height"),FTClockCoreAxisValue(@"softness")];
+        NSString *identity=font ? [contentIdentity stringByAppendingFormat:@"|%.17g",fittedHeight] : nil;
         if (font && (!self.canonicalGlyph || ![identity isEqualToString:self.effectsIdentity])) {
             CGRect rawBounds=CGRectZero; double advance=0;
             CGPathRef raw=FTClockCoreCreateGlyphPath(text,font,&rawBounds,&advance);
@@ -367,6 +369,7 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
                     self.canonicalGlyph=[UIBezierPath bezierPathWithCGPath:local];
                     self.canonicalAdvance=advance;
                     self.effectsIdentity=identity;
+                    self.glyphContentIdentity=contentIdentity;
                 }
                 if (local) CGPathRelease(local);
             }
@@ -443,7 +446,7 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
     if (effectsEnabled) {
         if (!self.glyphEffects) self.glyphEffects=[FTClockGlyphEffects new];
         __weak FTClockState *weakSelf=self;
-        BOOL ready=[self.glyphEffects prepareGlyphPath:path trait:container.traitCollection completion:^{
+        BOOL ready=[self.glyphEffects prepareGlyphPath:path identity:self.glyphContentIdentity trait:container.traitCollection completion:^{
             FTClockState *state=weakSelf;
             if (state.host.window) { state.lastSignature=nil; [state scheduleApply:@"glyph-ready"]; }
         }];

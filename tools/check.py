@@ -57,10 +57,16 @@ assert 'fontAtPointSize:pointSize heightAxis:minimum' in render_font
 assert 'height = fma(height - minimum, ratio, minimum)' in render_font
 assert 'nearest,&fittedHeight,NULL,NULL,NULL' in state
 identity=state.split('NSString *identity=font ?',1)[1].split(' : nil;',1)[0]
-assert 'fittedHeight,FTClockCoreAxisValue(@"softness")' in identity
-assert control['Version']=='1.0.7'
+assert 'contentIdentity stringByAppendingFormat:@"|%.17g",fittedHeight' in identity
+assert 'self.glyphContentIdentity=contentIdentity' in state
+assert control['Version']=='1.0.8'
 assert 'prepareGlyphPath:' in effects and 'commitGlyphPath:' in effects
-assert 'CGRectApplyAffineTransform(_activeImages.frame,_placement)' in effects
+assert 'CGRectApplyAffineTransform(fitted,_placement)' in effects
+assert 'return compatible;' in effects
+assert '[_activeIdentity isEqualToString:identity]' in effects
+assert 'if (CGPathEqualToPath(_activePath,path)) _completion=nil' in effects
+assert 'identity:self.glyphContentIdentity' in state
+assert 'raster.origin.y-original.origin.y' in effects
 assert '[self.glyphEffects prepareGlyphPath:path' in state
 assert '[self.glyphEffects commitGlyphPath:path transform:placement]' in state
 assert 'effectsIdentity' in state and 'nearest' not in identity
@@ -75,6 +81,7 @@ assert 'strong->_readyImages=result' in worker and 'layer.contents' not in worke
 assert 'maskPlacement.tx-=frame.origin.x' in state and 'maskPlacement.ty-=frame.origin.y' in state
 subprocess.run([sys.executable,str(P/'tools/test_packaging.py')],check=True)
 subprocess.run([sys.executable,str(P/'tools/test_font_height.py')],check=True)
+subprocess.run([sys.executable,str(P/'tools/test_glyph_motion.py')],check=True)
 if args.static_only:
  print('PASS: static source, font/Metal hashes, namespace, settings and native packaging regression; compiler NOT run',flush=True)
  sys.exit(0)
