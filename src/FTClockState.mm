@@ -126,6 +126,7 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
 @property(nonatomic,copy) NSString *effectsIdentity;
 @property(nonatomic,strong) UIBezierPath *canonicalGlyph;
 @property(nonatomic) double canonicalAdvance;
+@property(nonatomic) double fittedHeightAxis;
 @property(nonatomic) double obstacleCeiling;
 @property(nonatomic) CFTimeInterval obstacleSampleTime;
 @property(nonatomic) CGSize publishedMaskSize;
@@ -230,7 +231,7 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
     self.complicationLayoutShift=0.0; self.complicationRow=nil;
     [FTClockCoreRenderContainer(self.host) setNeedsLayout];
     self.lastSignature=nil; self.lastFontDiagnostic=nil;
-    self.effectsIdentity=nil; self.canonicalGlyph=nil; self.canonicalAdvance=0; self.obstacleSampleTime=0; self.pullBlurKnown=NO; self.pullBlurActive=NO;
+    self.effectsIdentity=nil; self.canonicalGlyph=nil; self.canonicalAdvance=0; self.fittedHeightAxis=0; self.obstacleSampleTime=0; self.pullBlurKnown=NO; self.pullBlurActive=NO;
     [CATransaction commit];
 }
 
@@ -302,7 +303,7 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
         (FTClockStateBool(@"Clock.CustomColor.Enabled",NO) ? 2 : 0);
     BOOL safeWhite=mode==0 && FTClockBackboardSafeMode();
     NSString *textForSignature=label.text.length ? label.text : label.attributedText.string;
-    NSString *signature=[NSString stringWithFormat:@"%d|%d|%@|%.2f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.2f|%.2f|%.2f|%.2f",
+    NSString *signature=[NSString stringWithFormat:@"%d|%d|%@|%.17g|%.17g|%.17g|%.17g|%.17g|%.17g|%.17g|%.17g|%.17g|%.17g|%.17g|%.17g",
         enabled,1,textForSignature,self.previousFont.pointSize,
         FTClockCoreAxisValue(@"weight"),FTClockCoreAxisValue(@"width"),
         FTClockCoreAxisValue(@"height"),FTClockCoreAxisValue(@"softness"),
@@ -348,40 +349,39 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
         self.glyphMaskView=nil; self.glyphMaskLayer=nil; self.pullBlurKnown=NO;
     } else {
         NSString *text=label.text.length ? label.text : label.attributedText.string;
-        const double sizeScale=FTClockCoreNumber(@"Clock.VariableFont.SizeScale",1.25);
+        double fitted=0,natural=0,available=0;
+        UIFont *font=FTClockCoreRenderFont(FTClockFontStore.shared,self.previousFont,
+            text,source,nearest,&fitted,NULL,&natural,&available);
         NSString *identity=[NSString stringWithFormat:@"%@|%@|%.17g|%.17g|%.17g|%.17g|%.17g|%.17g",
-            text,self.previousFont.fontName,self.previousFont.pointSize,sizeScale,
+            text,self.previousFont.fontName,self.previousFont.pointSize,
+            FTClockCoreNumber(@"Clock.VariableFont.SizeScale",1.25),
             FTClockCoreAxisValue(@"weight"),FTClockCoreAxisValue(@"width"),
-            FTClockCoreAxisValue(@"height"),FTClockCoreAxisValue(@"softness")];
-        if (!self.canonicalGlyph || ![identity isEqualToString:self.effectsIdentity]) {
-            UIFont *font=FTClockCoreRenderFont(FTClockFontStore.shared,self.previousFont,text,source,
-                DBL_MAX,NULL,NULL,NULL,NULL);
+            fitted,FTClockCoreAxisValue(@"softness")];
+        if (font && (!self.canonicalGlyph || ![identity isEqualToString:self.effectsIdentity])) {
             CGRect rawBounds=CGRectZero; double advance=0;
-            CGPathRef raw=font ? FTClockCoreCreateGlyphPath(text,font,&rawBounds,&advance) : NULL;
+            CGPathRef raw=FTClockCoreCreateGlyphPath(text,font,&rawBounds,&advance);
             if (raw && !CGPathIsEmpty(raw)) {
                 rawBounds=CGPathGetPathBoundingBox(raw);
-                CGAffineTransform normalize={1,0,0,-1,-CGRectGetMinX(rawBounds),CGRectGetMaxY(rawBounds)};
-                CGPathRef local=CGPathCreateCopyByTransformingPath(raw,&normalize);
+                CGAffineTransform normal={1,0,0,-1,-CGRectGetMinX(rawBounds),CGRectGetMaxY(rawBounds)};
+                CGPathRef local=CGPathCreateCopyByTransformingPath(raw,&normal);
                 if (local && !CGRectIsEmpty(CGPathGetPathBoundingBox(local))) {
                     self.canonicalGlyph=[UIBezierPath bezierPathWithCGPath:local];
                     self.canonicalAdvance=advance;
                     self.effectsIdentity=identity;
+                    self.fittedHeightAxis=fitted;
                 }
                 if (local) CGPathRelease(local);
             }
             if (raw) CGPathRelease(raw);
         }
-        if (self.canonicalGlyph && [identity isEqualToString:self.effectsIdentity]) {
+        if (font && self.canonicalGlyph && [identity isEqualToString:self.effectsIdentity]) {
             CGPathRef local=self.canonicalGlyph.CGPath;
-            CGRect localBounds=CGPathGetPathBoundingBox(local);
-            const double natural=CGRectGetHeight(localBounds)+FTClockFit::verticalInsets;
-            const double available=nearest==DBL_MAX ? natural :
-                fmax(nearest-CGRectGetMinY(source)-FTClockFit::obstacleGap,1.0);
-            CGSize canvas=CGSizeMake(fmax(ceil(fmax(CGRectGetWidth(localBounds),self.canonicalAdvance)+40.0),
+            CGRect bounds=CGPathGetPathBoundingBox(local);
+            CGSize canvas=CGSizeMake(fmax(ceil(fmax(CGRectGetWidth(bounds),self.canonicalAdvance)+40.0),
                                          self.previousLabelFrame.size.width),
                                      fmax(natural,self.previousLabelFrame.size.height));
             self.renderCanvasSize=canvas;
-            [self applyPath:local bounds:localBounds source:source container:container
+            [self applyPath:local bounds:bounds source:source container:container
                 canvas:canvas available:available mode:mode safeWhite:safeWhite reason:reason visible:visible];
         } else self.lastSignature=nil;
     }
