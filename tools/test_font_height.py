@@ -93,7 +93,9 @@ static double FTClockCoreAxisValue(NSString *axis) {
 
 @interface FTClockFontStore : NSObject {
     CGFontRef _graphicsFont;
+    NSString *_postScriptName;
     NSDictionary *_ranges;
+    NSDictionary *_defaults;
 }
 - (instancetype)initWithURL:(NSURL *)url;
 - (id)fontAtPointSize:(double)size heightAxis:(double)height;
@@ -106,17 +108,22 @@ static double FTClockCoreAxisValue(NSString *axis) {
         require(provider!=nullptr,"open the exact bundled variable-font file");
         _graphicsFont=CGFontCreateWithDataProvider(provider); CGDataProviderRelease(provider);
         require(_graphicsFont!=nullptr,"create CGFont from bundled file");
+        _postScriptName=CFBridgingRelease(CGFontCopyPostScriptName(_graphicsFont));
+        require(_postScriptName.length>0,"read bundled font PostScript name");
+        require(CTFontManagerRegisterGraphicsFont(_graphicsFont,nullptr),"register bundled variable font");
         CTFontRef font = CTFontCreateWithGraphicsFont(_graphicsFont,60,nullptr,nullptr);
         require(font != nullptr, "load actual packaged font");
         NSArray *axes = CFBridgingRelease(CTFontCopyVariationAxes(font));
         NSMutableDictionary *ranges = [NSMutableDictionary dictionary];
+        NSMutableDictionary *defaults = [NSMutableDictionary dictionary];
         for (NSDictionary *axis in axes) {
             NSNumber *key = axis[(__bridge id)kCTFontVariationAxisIdentifierKey];
             ranges[key] = @[axis[(__bridge id)kCTFontVariationAxisMinimumValueKey],
                             axis[(__bridge id)kCTFontVariationAxisMaximumValueKey]];
+            defaults[key] = axis[(__bridge id)kCTFontVariationAxisDefaultValueKey];
         }
         CFRelease(font);
-        _ranges = [ranges copy];
+        _ranges = [ranges copy]; _defaults = [defaults copy];
         for (NSNumber *key in @[tag(HGHT),tag(WGHT),tag(WDTH),tag(SOFT)])
             require(_ranges[key] != nil, "packaged HGHT/wght/wdth/SOFT axes exist");
         require([_ranges[tag(HGHT)][0] doubleValue] < 300 &&
@@ -135,11 +142,13 @@ static double FTClockCoreAxisValue(NSString *axis) {
         values[keys[i]] = @(std::clamp(requested[i], [range[0] doubleValue],
                                       [range[1] doubleValue]));
     }
-    CGFontRef varied=CGFontCreateCopyWithVariations(_graphicsFont,(__bridge CFDictionaryRef)values);
-    require(varied!=nullptr,"create actual bundled font variation");
-    CTFontRef font=CTFontCreateWithGraphicsFont(varied,size,nullptr,nullptr);
-    CGFontRelease(varied);
-    require(font!=nullptr,"create CoreText font from variable CGFont");
+    NSDictionary *attributes=@{(__bridge id)kCTFontNameAttribute:_postScriptName,
+                               (__bridge id)kCTFontVariationAttribute:values};
+    CTFontDescriptorRef descriptor=CTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef)attributes);
+    require(descriptor!=nullptr,"create production-compatible variation descriptor");
+    CTFontRef font=CTFontCreateWithFontDescriptor(descriptor,size,nullptr);
+    CFRelease(descriptor);
+    require(font!=nullptr,"create CoreText font from actual variation descriptor");
     return CFBridgingRelease(font);
 }
 @end
@@ -150,8 +159,14 @@ NATIVE_TEST = r'''
 static double variation(id font, unsigned axis) {
     NSDictionary *values = CFBridgingRelease(CTFontCopyVariation((__bridge CTFontRef)font));
     NSNumber *value = values[tag(axis)];
-    require(value != nil, "actual CoreText variation dictionary contains axis");
-    return value.doubleValue;
+    if (value) return value.doubleValue;
+    NSArray *axes = CFBridgingRelease(CTFontCopyVariationAxes((__bridge CTFontRef)font));
+    for (NSDictionary *entry in axes) {
+        if ([entry[(__bridge id)kCTFontVariationAxisIdentifierKey] unsignedIntValue] == axis)
+            return [entry[(__bridge id)kCTFontVariationAxisDefaultValueKey] doubleValue];
+    }
+    require(false, "actual CoreText font exposes requested variation axis");
+    return 0;
 }
 static void checkAxes(id font, double height, double size) {
     require(closeTo(variation(font,HGHT),height,0.02), "actual HGHT equals returned height axis");
