@@ -135,12 +135,12 @@ static double FTClockCoreAxisValue(NSString *axis) {
         values[keys[i]] = @(std::clamp(requested[i], [range[0] doubleValue],
                                       [range[1] doubleValue]));
     }
-    CTFontRef base=CTFontCreateWithGraphicsFont(_graphicsFont,size,nullptr,nullptr);
-    if (!base) { require(false,"create base bundled font"); return nil; }
-    CTFontRef varied=CTFontCreateCopyWithVariations(base,(__bridge CFDictionaryRef)values);
-    CFRelease(base);
+    CGFontRef varied=CGFontCreateCopyWithVariations(_graphicsFont,(__bridge CFDictionaryRef)values);
     require(varied!=nullptr,"create actual bundled font variation");
-    return CFBridgingRelease(varied);
+    CTFontRef font=CTFontCreateWithGraphicsFont(varied,size,nullptr,nullptr);
+    CGFontRelease(varied);
+    require(font!=nullptr,"create CoreText font from variable CGFont");
+    return CFBridgingRelease(font);
 }
 @end
 '''
