@@ -14,6 +14,9 @@ char FTClockCoreFontKey;
 static char StateKey, VisualAlphaKey, ListPendingKey, ListApplyingKey, ListTimeKey, ListFrameKey, SubtitleFrameKey;
 static NSHashTable<FTClockState *> *States;
 static NSHashTable<UIView *> *Obstacles;
+static NSHashTable<UIView *> *NotificationRoots;
+static NSHashTable<UIView *> *SectionControls;
+static char ClockScanTimeKey;
 static NSHashTable<UIView *> *Visuals;
 static BOOL BackboardSafe;
 static BOOL ComplicationActive;
@@ -32,7 +35,7 @@ static BOOL PrefBool(NSString *key,BOOL fallback) {
 }
 BOOL FTClockHostEnabled(void) { return PrefBool(@"Clock.Enabled",NO); }
 BOOL FTClockBackboardSafeMode(void) { return BackboardSafe; }
-NSArray<UIView *> *FTClockObstacles(void) { return Obstacles.allObjects; }
+
 static BOOL Host(UIView *view) { return Exact(view,Modern()?@"CSProminentTimeView":@"SBFLockScreenDateView"); }
 static UIView *Ancestor(UIView *view,NSString *name) {
     for (;view;view=view.superview) if (Exact(view,name)) return view;
@@ -50,6 +53,84 @@ static UIView *Find(UIView *root,NSString *name) {
 static id Get(id obj,const char *name) {
     SEL selector=sel_registerName(name);
     return [obj respondsToSelector:selector] ? ((id(*)(id,SEL))objc_msgSend)(obj,selector) : nil;
+}
+static BOOL IsViewClass(UIView *view, NSString *name) {
+    Class cls=NSClassFromString(name);
+    return cls && [view isKindOfClass:cls];
+}
+
+static void ReadSectionControls(UIView *section) {
+    if (!section.window) return;
+    const char *getters[]={"collapseButton","clearButton","headerTitleView"};
+    for (const char *getter : getters) {
+        id child=Get(section,getter);
+        if ([child isKindOfClass:UIView.class] && [child isDescendantOfView:section]) {
+            [SectionControls addObject:child];
+            [Obstacles addObject:child];
+        }
+    }
+}
+
+BOOL FTClockObstacleIsControl(UIView *view) {
+    return [SectionControls containsObject:view] ||
+        IsViewClass(view,@"NCToggleControl") ||
+        IsViewClass(view,@"NCNotificationListHeaderTitleView") ||
+        IsViewClass(view,@"NCNotificationListSectionRevealHintView");
+}
+
+// Discover notification lists in the visible cover sheet even if their layout
+// ran before Clock attached. Only read view geometry; never lay out the list.
+static void DiscoverNotificationViews(UIView *root) {
+    NSMutableArray<UIView *> *stack=[NSMutableArray arrayWithObject:root];
+    for (NSUInteger visited=0; stack.count && visited<1500; ++visited) {
+        UIView *view=stack.lastObject; [stack removeLastObject];
+        if (IsViewClass(view,@"NCNotificationListView")) {
+            [NotificationRoots addObject:view];
+        }
+        if (IsViewClass(view,@"NCNotificationListSectionHeaderView")) ReadSectionControls(view);
+        if (IsViewClass(view,@"NCNotificationShortLookView") ||
+            IsViewClass(view,@"NCNotificationLongLookView")) [Obstacles addObject:view];
+        [stack addObjectsFromArray:view.subviews];
+    }
+}
+
+NSArray<UIView *> *FTClockObstacles(UIView *host) {
+    UIWindow *window=host.window;
+    if (!window) return @[];
+    UIView *cover=Ancestor(host,@"CSCoverSheetView") ?: window;
+    CFTimeInterval now=CACurrentMediaTime();
+    NSNumber *scanned=objc_getAssociatedObject(cover,&ClockScanTimeKey);
+    if (!scanned || now-scanned.doubleValue>.50) {
+        objc_setAssociatedObject(cover,&ClockScanTimeKey,@(now),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        DiscoverNotificationViews(cover);
+    }
+    NSMutableArray<UIView *> *result=[NSMutableArray array];
+    for (UIView *root in NotificationRoots.allObjects) {
+        if (root.window!=window || ![root isDescendantOfView:cover]) continue;
+        NSMutableArray<UIView *> *stack=[NSMutableArray arrayWithObject:root];
+        for (NSUInteger visited=0; stack.count && visited<400; ++visited) {
+            UIView *view=stack.lastObject; [stack removeLastObject];
+            if ([view isKindOfClass:UICollectionView.class]) {
+                // A collection view can reuse cells without touching the inner
+                // ShortLook's layout. Its live cells are the independent fallback.
+                [result addObjectsFromArray:((UICollectionView *)view).visibleCells];
+            }
+            if (IsViewClass(view,@"NCNotificationListSectionHeaderView")) ReadSectionControls(view);
+            if (IsViewClass(view,@"NCNotificationShortLookView") ||
+                IsViewClass(view,@"NCNotificationLongLookView") ||
+                IsViewClass(view,@"PLPlatterView")) {
+                [result addObject:view]; continue;
+            }
+            [stack addObjectsFromArray:view.subviews];
+        }
+    }
+    for (UIView *view in Obstacles.allObjects) {
+        if (view.window!=window || ![view isDescendantOfView:cover]) continue;
+        if (IsViewClass(view,@"PLPlatterView") && !Ancestor(view,@"NCNotificationListView") &&
+            !Ancestor(view,@"NCNotificationShortLookView") && !Ancestor(view,@"NCNotificationLongLookView")) continue;
+        [result addObject:view];
+    }
+    return [NSOrderedSet orderedSetWithArray:result].array;
 }
 static FTClockState *State(UIView *host,BOOL create) {  
     if (!Host(host)) return nil;
@@ -76,14 +157,13 @@ static FTClockState *State(UIView *host,BOOL create) {
         _displayLink.paused=YES; [_displayLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     } return self;
 }
-- (void)trackMotion { self.deadline=CACurrentMediaTime()+.3; self.displayLink.preferredFramesPerSecond=120; self.displayLink.paused=NO; }
+- (void)trackMotion { self.deadline=CACurrentMediaTime()+.55; self.displayLink.paused=NO; }
 - (void)tick:(CADisplayLink *)link {
-    CFTimeInterval now=CACurrentMediaTime(); BOOL active=NO;
+    CFTimeInterval now=CACurrentMediaTime();
     for (FTClockState *state in States.allObjects) if (state.host.window && state.glassView) {
-        [state updatePullBlur]; active|=state.pullBlurActive;
         if (!state.applying) [state applyReason:@"motion"];
     }
-    if (self.deadline<=now && !active) link.paused=YES;
+    if (self.deadline<=now) link.paused=YES;
 }
 @end
 void FTClockTrackMotion(void) { [FTClockMotion.shared trackMotion]; }
@@ -250,7 +330,8 @@ static void RefreshToggle(UIView *view) {
 }
 static void RefreshSection(UIView *view) {  
     if (!Exact(view,@"NCNotificationListSectionHeaderView")) return;
-    TrackObstacle(view);
+    ReadSectionControls(view);
+    if (FTClockHostEnabled()) FTClockTrackMotion();
     RefreshHeader(Get(view,"headerTitleView")); RefreshToggle(Get(view,"clearButton"));
 }
 static void QueueSection(UIView *view) {  
@@ -327,7 +408,11 @@ static void Reconcile(void) {
             while (stack.count) {
                 UIView *view=stack.lastObject; [stack removeLastObject];
                 if (Host(view)) { FTClockState *state=State(view,enabled); if (enabled) [state scheduleApply:@"prefs"]; else [state restore]; }
-                if (Exact(view,@"NCNotificationListView")) QueueLegacyList(view);
+                if (IsViewClass(view,@"NCNotificationListView")) {
+                    if (view.window) [NotificationRoots addObject:view];
+                    QueueLegacyList(view);
+                }
+                if (IsViewClass(view,@"NCNotificationListSectionHeaderView")) ReadSectionControls(view);
                 if (Exact(view,@"NCNotificationListHeaderTitleView")) RefreshHeader(view);
                 if (Exact(view,@"NCToggleControl")) RefreshToggle(view);
                 [stack addObjectsFromArray:view.subviews];
@@ -400,8 +485,16 @@ VOID_HOOK(ToggleLayout,RefreshToggle(self))
 VOID_HOOK(GlyphConfigure,if (Exact(self,@"NCToggleControl")) RefreshToggle(self))
 VOID_HOOK(MaterialSuperview,if (ToggleChild(self)) HideVisual(self))
 VOID_HOOK(MaterialWindow,if (ToggleChild(self)) HideVisual(self))
-VOID_HOOK(ListWindow,QueueLegacyList(self))
-VOID_HOOK(ListLayout,QueueLegacyList(self))
+static void ObserveList(UIView *view) {
+    if (view.window) [NotificationRoots addObject:view];
+    else [NotificationRoots removeObject:view];
+    if (FTClockHostEnabled()) FTClockTrackMotion();
+    QueueLegacyList(view);
+}
+VOID_HOOK(ListWindow,ObserveList(self))
+VOID_HOOK(ListLayout,ObserveList(self))
+VOID_HOOK(SectionLayoutCollapse,RefreshSection(self))
+VOID_HOOK(SectionLayoutClear,RefreshSection(self))
 VOID_HOOK(ArtworkLayout,PublishArtwork(self))
 VOID_HOOK(ArtworkWindow,PublishArtwork(self))
 static void (*OldArtworkDealloc)(__unsafe_unretained id,SEL);
@@ -412,6 +505,12 @@ static void ArtworkDealloc(__unsafe_unretained id self,SEL cmd) {
 static void (*OldSectionTrait)(id,SEL,id),(*OldToggleTrait)(id,SEL,id);
 static void SectionTrait(id self,SEL cmd,id trait) { OldSectionTrait(self,cmd,trait); RefreshSection(self); QueueSection(self); }
 static void ToggleTrait(id self,SEL cmd,id trait) { OldToggleTrait(self,cmd,trait); RefreshToggle(self); QueueSection(self); }
+static void (*OldCollapseAction)(id,SEL,id);
+static void CollapseAction(id self,SEL cmd,id sender) {
+    if (FTClockHostEnabled()) FTClockTrackMotion();
+    OldCollapseAction(self,cmd,sender);
+    RefreshSection(self);
+}
 static void (*OldResetClear)(id,SEL,BOOL);
 static void ResetClear(id self,SEL cmd,BOOL animated) { OldResetClear(self,cmd,animated); RefreshSection(self); }
 static void (*OldGlyphBackground)(id,SEL,id),(*OldGlyphImage)(id,SEL,id),(*OldToggleStyle)(id,SEL,id);
@@ -463,7 +562,8 @@ static void ClockHook(const char *cls,const char *sel,IMP replacement,IMP *previ
 void FTInstallPreviousClock(void) {
     static dispatch_once_t once;
     dispatch_once(&once,^{
-        States=[NSHashTable weakObjectsHashTable]; Obstacles=[NSHashTable weakObjectsHashTable]; Visuals=[NSHashTable weakObjectsHashTable];
+        States=[NSHashTable weakObjectsHashTable]; Obstacles=[NSHashTable weakObjectsHashTable]; NotificationRoots=[NSHashTable weakObjectsHashTable];
+        SectionControls=[NSHashTable weakObjectsHashTable]; Visuals=[NSHashTable weakObjectsHashTable];
          
         if (NSClassFromString(@"MRUArtworkView")) {
             HOOK("MRUArtworkView","layoutSubviews",ArtworkLayout,"v@:");
@@ -518,6 +618,9 @@ void FTInstallPreviousClock(void) {
         HOOK("NCNotificationListSectionHeaderView","layoutSubviews",SectionLayout,"v@:");
         HOOK("NCNotificationListSectionHeaderView","_configureClearButtonIfNecessary",SectionClear,"v@:");
         HOOK("NCNotificationListSectionHeaderView","resetClearButtonStateAnimated:",ResetClear,"v@:B");
+        HOOK("NCNotificationListSectionHeaderView","_layoutCollapseButton",SectionLayoutCollapse,"v@:");
+        HOOK("NCNotificationListSectionHeaderView","_layoutClearButton",SectionLayoutClear,"v@:");
+        HOOK("NCNotificationListSectionHeaderView","_handleCollapseActionTriggered:",CollapseAction,"v@:@");
         HOOK("PLGlyphControl","setBackgroundMaterialView:",GlyphBackground,"v@:@");
         HOOK("PLGlyphControl","_configureBackgroundMaterialViewIfNecessary",GlyphConfigure,"v@:");
         HOOK("PLGlyphControl","_configureGlyphViewIfNecessaryWithImage:",GlyphImage,"v@:@");

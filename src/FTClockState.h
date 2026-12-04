@@ -5,7 +5,8 @@
  
 BOOL FTClockHostEnabled(void);
 BOOL FTClockBackboardSafeMode(void);
-NSArray<UIView *> *FTClockObstacles(void);
+NSArray<UIView *> *FTClockObstacles(UIView *host);
+BOOL FTClockObstacleIsControl(UIView *view);
 CGRect FTClockArtworkRectInView(UIView *container);
 void FTClockTrackMotion(void);
 BOOL FTClockPublishMask(CGPathRef path, CGSize size);

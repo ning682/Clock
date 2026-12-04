@@ -33,6 +33,21 @@ assert all(x.get('defaults','com.ning.clock')=='com.ning.clock' for x in specs)
 assert all(x.get('cellClass','') in ['','ClockSliderCell','FTClockGradientCell','FTClockSolidColorCell'] for x in specs)
 for file in ['src/FTRuntime.mm','backboard/FTClockRegister.mm','backboard/FTClockRender.h','prefs/FTClockColorPreferences.inc']:
  assert 'com.ning.clock/ReloadPrefs' in (P/file).read_text(),file
+state=(P/'src/FTClockState.mm').read_text()
+integration=(P/'src/FTClockIntegration.mm').read_text()
+assert 'lgInvalidateFilterContents' not in state and 'removeAllAnimations' not in state
+assert 'CGPathEqualToPath' in state and 'FTClockPublishMask' in state
+assert 'CGPathGetPathBoundingBox(transformed)' in state
+assert '@finally' in state and '- (void)restoreSource' in state
+bind=state.split('if (label!=self.sourceLabel) {',1)[1].split('if (!label) return;',1)[0]
+assert '[self restoreSource]' in bind and '[self restore]' not in bind
+motion=state.split('- (void)updatePullBlur {',1)[1].split('- (void)applyReason:',1)[0]
+assert 'self.pullBlurView.hidden=YES' in motion and 'maskView=nil' not in motion
+for selector in ['collapseButton','clearButton','_layoutCollapseButton','_layoutClearButton','_handleCollapseActionTriggered:']:
+ assert selector in integration,selector
+assert 'visibleCells' in integration and 'DiscoverNotificationViews' in integration
+assert 'FTClockObstacleIsControl(view)' in state
+assert 'revision == strong->_revision' in (P/'src/FTClockGlyphEffects.mm').read_text()
 subprocess.run([sys.executable,str(P/'tools/test_packaging.py')],check=True)
 if args.static_only:
  print('PASS: static source, font/Metal hashes, namespace, settings and native packaging regression; compiler NOT run',flush=True)

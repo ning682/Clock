@@ -22,6 +22,14 @@ int main() {
         assert(s>0 && next<=s && (s-next)*nativeHeight<0.126);
         assert(hostTop+FTClockFit::topInset+s*nativeHeight<=obstacle-11.99);
     }
+    using FTClockFit::obstacleTop;
+    assert(obstacleTop(12,165,360,68,8,382,40,false)==165);
+    assert(obstacleTop(333,145,28,30,8,382,40,true)==145);
+    assert(obstacleTop(375,152,15,18,8,382,40,true)==152);
+    assert(obstacleTop(8,160,120,11,8,382,40,false)==160); // Partially clipped card.
+    assert(std::isinf(obstacleTop(400,145,28,30,8,382,40,true)));
+    assert(std::isinf(obstacleTop(20,4,80,18,8,382,40,false)));
+    assert(std::isinf(obstacleTop(INFINITY,145,28,30,8,382,40,true)));
     using FTClockFit::releaseCeiling;
     assert(releaseCeiling(170,140,300,0.016)==140);
     double opened=releaseCeiling(140,180,300,0.016);

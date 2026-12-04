@@ -162,7 +162,7 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
 - (void)enqueueIfNeeded {
     if (_busy || !_visible || !_path || _attempted == _revision) return;
     _busy = YES;
-    _attempted = _revision;
+    const NSUInteger revision = _attempted = _revision;
     const NSUInteger generation = _styleGeneration;
     const CGFloat scale = _scale;
     const BOOL dark = _dark;
@@ -183,7 +183,10 @@ static FTClockGlyphImages *FTClockRasterizeGlyph(CGPathRef path, CGFloat scale, 
                 FTClockGlyphEffects *strong = weakSelf;
                 if (!strong) return;
                 strong->_busy = NO;
-                if (result && strong->_path && generation == strong->_styleGeneration) {
+                // Scale the last good raster while moving. Commit a replacement
+                // only for the current outline, never an obsolete async result.
+                if (result && strong->_path && generation == strong->_styleGeneration &&
+                    revision == strong->_revision) {
                     [CATransaction begin]; [CATransaction setDisableActions:YES];
                     strong->_rasterFrame = result.frame;
                     strong->_rasterGlyphBounds = result.glyphBounds;
