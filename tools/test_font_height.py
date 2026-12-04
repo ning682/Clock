@@ -289,7 +289,10 @@ int main(int argc, const char *argv[]) {
             require(closeTo(natural,measured+FTClockFit::verticalInsets),
                     "returned natural height matches actual contour");
             require(natural<=available+tolerance,"actual fitted contour fits available height");
-            require(available-natural<=1.0,"fit is not needlessly clamped to minimum HGHT");
+            // The production search rounds the font axis down in 8-unit steps;
+            // allow the corresponding small contour slack while rejecting a
+            // clamp to the minimum or any visibly oversized fit.
+            require(available-natural<=5.0,"fit slack stays within one 8-unit HGHT quantization step");
             compareContours(full,fitted,measured/fullHeight,available);
             priorAxis=axis;
         }
