@@ -47,7 +47,24 @@ for selector in ['collapseButton','clearButton','_layoutCollapseButton','_layout
  assert selector in integration,selector
 assert 'visibleCells' in integration and 'DiscoverNotificationViews' in integration
 assert 'FTClockObstacleIsControl(view)' in state
-assert 'revision == strong->_revision' in (P/'src/FTClockGlyphEffects.mm').read_text()
+core=(P/'src/FTClockCoreGlyph.mm').read_text()
+effects=(P/'src/FTClockGlyphEffects.mm').read_text()
+assert 'FTClockFit::place' in core and 'FTClockCoreGlyphPlacement' in core
+render_font=core.split('UIFont *FTClockCoreRenderFont',1)[1].split('CGPathRef FTClockCoreCreateGlyphPath',1)[0]
+assert 'fontAtPointSize:pointSize heightAxis:height' in render_font
+assert 'available < natural' not in render_font and 'fontAtPointSize:pointSize heightAxis:minimum' not in render_font
+assert 'prepareGlyphPath:' in effects and 'commitGlyphPath:' in effects
+assert 'CGRectApplyAffineTransform(_activeImages.frame,_placement)' in effects
+assert '[self.glyphEffects prepareGlyphPath:path' in state
+assert '[self.glyphEffects commitGlyphPath:path transform:placement]' in state
+assert 'effectsIdentity' in state and 'nearest' not in state.split('NSString *identity=[NSString stringWithFormat:',1)[1].split('];',1)[0]
+assert 'setGlyphPath:' not in effects
+assert 'FTClockCoreGlyphPlacement' in (P/'src/FTClockCore.h').read_text()
+assert 'FTClockFit::place' in (P/'tools/test_glyph_raster.cpp').read_text()
+assert 'revision==strong->_revision' in effects
+worker=effects.split('dispatch_async(dispatch_get_main_queue()',1)[1].split('- (void)reset',1)[0]
+assert 'strong->_readyImages=result' in worker and 'layer.contents' not in worker
+assert 'maskPlacement.tx-=frame.origin.x' in state and 'maskPlacement.ty-=frame.origin.y' in state
 subprocess.run([sys.executable,str(P/'tools/test_packaging.py')],check=True)
 if args.static_only:
  print('PASS: static source, font/Metal hashes, namespace, settings and native packaging regression; compiler NOT run',flush=True)

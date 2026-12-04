@@ -124,6 +124,8 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
 @interface FTClockState ()
 @property(nonatomic,strong) FTClockGlyphEffects *glyphEffects;
 @property(nonatomic,copy) NSString *effectsIdentity;
+@property(nonatomic,strong) UIBezierPath *canonicalGlyph;
+@property(nonatomic) double canonicalAdvance;
 @property(nonatomic) double obstacleCeiling;
 @property(nonatomic) CFTimeInterval obstacleSampleTime;
 @property(nonatomic) CGSize publishedMaskSize;
@@ -228,7 +230,7 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
     self.complicationLayoutShift=0.0; self.complicationRow=nil;
     [FTClockCoreRenderContainer(self.host) setNeedsLayout];
     self.lastSignature=nil; self.lastFontDiagnostic=nil;
-    self.effectsIdentity=nil; self.obstacleSampleTime=0; self.pullBlurKnown=NO; self.pullBlurActive=NO;
+    self.effectsIdentity=nil; self.canonicalGlyph=nil; self.canonicalAdvance=0; self.obstacleSampleTime=0; self.pullBlurKnown=NO; self.pullBlurActive=NO;
     [CATransaction commit];
 }
 
@@ -299,7 +301,7 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
     NSInteger mode=FTClockStateBool(@"Clock.Rainbow.Enabled",NO) ? 1 :
         (FTClockStateBool(@"Clock.CustomColor.Enabled",NO) ? 2 : 0);
     BOOL safeWhite=mode==0 && FTClockBackboardSafeMode();
-    NSString *textForSignature=label.text ?: label.attributedText.string;
+    NSString *textForSignature=label.text.length ? label.text : label.attributedText.string;
     NSString *signature=[NSString stringWithFormat:@"%d|%d|%@|%.2f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.2f|%.2f|%.2f|%.2f",
         enabled,1,textForSignature,self.previousFont.pointSize,
         FTClockCoreAxisValue(@"weight"),FTClockCoreAxisValue(@"width"),
@@ -313,6 +315,10 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
         for (NSUInteger i=0;i<5;i++) signature=[signature stringByAppendingFormat:@"|%@",
             FTClockCoreString([NSString stringWithFormat:@"Clock.Rainbow.Color.%lu",(unsigned long)i],colors[i])];
     }
+    CGRect surfaceBounds=container.bounds;
+    signature=[signature stringByAppendingFormat:@"|%ld|%.3f|%.3f|%.3f|%.3f|%.3f",
+        (long)container.traitCollection.userInterfaceStyle,container.traitCollection.displayScale,
+        surfaceBounds.origin.x,surfaceBounds.origin.y,surfaceBounds.size.width,surfaceBounds.size.height];
     BOOL reusable;
     if (!enabled) {
         NSAttributedString *attributed=label.attributedText;
@@ -342,30 +348,41 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
         self.glyphMaskView=nil; self.glyphMaskLayer=nil; self.pullBlurKnown=NO;
     } else {
         NSString *text=label.text.length ? label.text : label.attributedText.string;
-        double natural=0,available=0;
-        UIFont *font=FTClockCoreRenderFont(FTClockFontStore.shared,self.previousFont,text,source,nearest,
-                                             NULL,NULL,&natural,&available);
-        NSString *identity=[NSString stringWithFormat:@"%@|%@|%.2f|%.2f|%.2f|%.2f",
-            text,self.previousFont.fontName,FTClockCoreAxisValue(@"weight"),FTClockCoreAxisValue(@"width"),
+        const double sizeScale=FTClockCoreNumber(@"Clock.VariableFont.SizeScale",1.25);
+        NSString *identity=[NSString stringWithFormat:@"%@|%@|%.17g|%.17g|%.17g|%.17g|%.17g|%.17g",
+            text,self.previousFont.fontName,self.previousFont.pointSize,sizeScale,
+            FTClockCoreAxisValue(@"weight"),FTClockCoreAxisValue(@"width"),
             FTClockCoreAxisValue(@"height"),FTClockCoreAxisValue(@"softness")];
-        if (font) {
-            CGRect lineBounds=CGRectZero;
-            double advance=0;
-            CGPathRef path=FTClockCoreCreateGlyphPath(text,font,&lineBounds,&advance);
-            if (path && !CGPathIsEmpty(path)) lineBounds=CGPathGetPathBoundingBox(path);
-            const BOOL valid=path && !CGRectIsEmpty(lineBounds) && !CGPathIsEmpty(path);
-            if (valid && ![identity isEqualToString:self.effectsIdentity]) {
-                [self.glyphEffects reset]; self.glyphEffects=nil; self.effectsIdentity=identity;
+        if (!self.canonicalGlyph || ![identity isEqualToString:self.effectsIdentity]) {
+            UIFont *font=FTClockCoreRenderFont(FTClockFontStore.shared,self.previousFont,text,source,
+                DBL_MAX,NULL,NULL,NULL,NULL);
+            CGRect rawBounds=CGRectZero; double advance=0;
+            CGPathRef raw=font ? FTClockCoreCreateGlyphPath(text,font,&rawBounds,&advance) : NULL;
+            if (raw && !CGPathIsEmpty(raw)) {
+                rawBounds=CGPathGetPathBoundingBox(raw);
+                CGAffineTransform normalize={1,0,0,-1,-CGRectGetMinX(rawBounds),CGRectGetMaxY(rawBounds)};
+                CGPathRef local=CGPathCreateCopyByTransformingPath(raw,&normalize);
+                if (local && !CGRectIsEmpty(CGPathGetPathBoundingBox(local))) {
+                    self.canonicalGlyph=[UIBezierPath bezierPathWithCGPath:local];
+                    self.canonicalAdvance=advance;
+                    self.effectsIdentity=identity;
+                }
+                if (local) CGPathRelease(local);
             }
-            CGSize canvas=CGSizeMake(fmax(ceil(fmax(CGRectGetWidth(lineBounds),advance)+40.0),self.previousLabelFrame.size.width),
+            if (raw) CGPathRelease(raw);
+        }
+        if (self.canonicalGlyph && [identity isEqualToString:self.effectsIdentity]) {
+            CGPathRef local=self.canonicalGlyph.CGPath;
+            CGRect localBounds=CGPathGetPathBoundingBox(local);
+            const double natural=CGRectGetHeight(localBounds)+FTClockFit::verticalInsets;
+            const double available=nearest==DBL_MAX ? natural :
+                fmax(nearest-CGRectGetMinY(source)-FTClockFit::obstacleGap,1.0);
+            CGSize canvas=CGSizeMake(fmax(ceil(fmax(CGRectGetWidth(localBounds),self.canonicalAdvance)+40.0),
+                                         self.previousLabelFrame.size.width),
                                      fmax(natural,self.previousLabelFrame.size.height));
-            canvas.width=fmax(canvas.width,self.renderCanvasSize.width);
-            canvas.height=fmax(canvas.height,self.renderCanvasSize.height);
             self.renderCanvasSize=canvas;
-            if (valid) [self applyPath:path bounds:lineBounds source:source container:container
-                     canvas:canvas available:available mode:mode safeWhite:safeWhite reason:reason visible:visible];
-            else self.lastSignature=nil;
-            if (path) CGPathRelease(path);
+            [self applyPath:local bounds:localBounds source:source container:container
+                canvas:canvas available:available mode:mode safeWhite:safeWhite reason:reason visible:visible];
         } else self.lastSignature=nil;
     }
     self.applying=NO;
@@ -374,6 +391,7 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
     double duration=CACurrentMediaTime()-start;
     self.totalApplyTime+=duration; self.peakApplyTime=fmax(self.peakApplyTime,duration);
     } @finally {
+        self.applying=NO;
         [CATransaction commit];
     }
 }
@@ -383,7 +401,35 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
           source:(CGRect)source container:(UIView *)container canvas:(CGSize)canvas
      available:(double)available mode:(NSInteger)mode safeWhite:(BOOL)safeWhite
           reason:(NSString *)reason visible:(UIView *)visible {
-    const CGPathRef transformed=FTClockCorePositionGlyph(path,lineBounds,source,canvas,available);
+    const CGRect frame=container.bounds;
+    const CGAffineTransform placement=FTClockCoreGlyphPlacement(lineBounds,source,canvas,available);
+    if (placement.d==0 && isfinite(available) && available<=FTClockFit::verticalInsets) {
+        // No usable room: drop the custom frame rather than leaving a tall glyph over the list.
+        // The native clock remains the fallback until a valid custom frame is ready again.
+        if (self.hasRenderedGlyph) {
+            CGPathRef empty=CGPathCreateMutable();
+            if (empty) { FTClockPublishMask(empty,self.publishedMaskSize); CGPathRelease(empty); }
+            self.hasRenderedGlyph=NO;
+            self.glyphMaskLayer.path=NULL;
+            self.colorMaskLayer.path=NULL;
+            self.publishedMaskSize=CGSizeZero;
+            [self.glyphEffects refreshWithTrait:container.traitCollection visible:NO];
+            [self.glassView.layer setNeedsDisplay];
+            [container setNeedsLayout];
+        }
+        self.sourceLabel.alpha=self.previousLabelAlpha;
+        self.sourceLabel.hidden=self.previousLabelHidden;
+        if (visible && visible!=self.sourceLabel) {
+            visible.hidden=self.previousVisibleSourceHidden;
+            visible.alpha=self.previousVisibleSourceAlpha;
+            visible.layer.opacity=self.previousVisibleSourceLayerOpacity;
+        }
+        return;
+    }
+    CGAffineTransform maskPlacement=placement;
+    maskPlacement.tx-=frame.origin.x;
+    maskPlacement.ty-=frame.origin.y;
+    const CGPathRef transformed=CGPathCreateCopyByTransformingPath(path,&maskPlacement);
     const CGRect transformedBounds=transformed ? CGPathGetPathBoundingBox(transformed) : CGRectNull;
     if (!transformed || CGPathIsEmpty(transformed) || CGRectIsEmpty(transformedBounds) ||
         CGRectIsInfinite(transformedBounds) || !isfinite(CGRectGetMinX(transformedBounds)) ||
@@ -392,7 +438,31 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
         self.lastSignature=nil;
         return;
     }
-    CGRect frame=container.bounds;
+    const BOOL effectsEnabled=(mode==0 || mode==2) && !safeWhite;
+    if (effectsEnabled) {
+        if (!self.glyphEffects) self.glyphEffects=[FTClockGlyphEffects new];
+        __weak FTClockState *weakSelf=self;
+        BOOL ready=[self.glyphEffects prepareGlyphPath:path trait:container.traitCollection completion:^{
+            FTClockState *state=weakSelf;
+            if (state.host.window) { state.lastSignature=nil; [state scheduleApply:@"glyph-ready"]; }
+        }];
+        if (!ready) {
+            self.lastSignature=nil;
+            CGPathRelease(transformed);
+            return; // Keep the complete previous frame until the new shape is ready.
+        }
+    }
+    // Do not resize or replace visible layers until the backend mask is written.
+    const BOOL needsBackendMask=!FTClockBackboardSafeMode();
+    const BOOL maskChanged=!self.glyphMaskLayer.path ||
+        !CGPathEqualToPath(self.glyphMaskLayer.path,transformed) ||
+        !CGSizeEqualToSize(self.publishedMaskSize,frame.size);
+    if (needsBackendMask && maskChanged && !FTClockPublishMask(transformed,frame.size)) {
+        self.lastSignature=nil;
+        CGPathRelease(transformed);
+        return;
+    }
+    self.publishedMaskSize=needsBackendMask ? frame.size : CGSizeZero;
     [CATransaction begin]; [CATransaction setDisableActions:YES];
     if (!self.glassView) {
         self.glassView=[[FTClockBackdropView alloc] initWithFrame:frame groupName:nil
@@ -453,26 +523,14 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
     self.glyphMaskView.layer.bounds=self.glassView.bounds;
     self.glyphMaskView.layer.position=CGPointMake(CGRectGetMidX(self.glassView.bounds),CGRectGetMidY(self.glassView.bounds));
     self.glyphMaskLayer.frame=self.glyphMaskView.bounds;
-    const BOOL effectsEnabled=(mode==0 || mode==2) && !safeWhite;
+    if (maskChanged) [self.glassView.layer setNeedsDisplay];
+    self.glyphMaskLayer.path=transformed;
     if (effectsEnabled) {
-        if (!self.glyphEffects) self.glyphEffects=[FTClockGlyphEffects new];
-        [self.glyphEffects setGlyphPath:transformed];
+        [self.glyphEffects commitGlyphPath:path transform:placement];
     } else {
         [self.glyphEffects reset]; self.glyphEffects=nil;
     }
-    // The renderer can retain its filter while the path changes. Both the
-    // compositor masks and the shared raster receive this same outline.
-    const BOOL maskChanged=!self.glyphMaskLayer.path ||
-        !CGPathEqualToPath(self.glyphMaskLayer.path,transformed) ||
-        !CGSizeEqualToSize(self.publishedMaskSize,self.glassView.bounds.size);
-    if (maskChanged) {
-        if (FTClockPublishMask(transformed,self.glassView.bounds.size)) {
-            self.publishedMaskSize=self.glassView.bounds.size;
-            [self.glassView.layer setNeedsDisplay];
-        } else self.publishedMaskSize=CGSizeZero; // Allow a later geometry pass to retry.
-    }
-    self.glyphMaskLayer.path=transformed;
-    const double bottom=CGRectGetMaxY(CGPathGetPathBoundingBox(transformed));
+    const double bottom=CGRectGetMaxY(transformedBounds)+frame.origin.y;
     if (!self.hasRenderedGlyph || fabs(bottom-self.renderedGlyphBottom)>.25) [container setNeedsLayout];
     self.renderedGlyphBottom=bottom;
     self.hasRenderedGlyph=YES;

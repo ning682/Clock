@@ -31,6 +31,8 @@ UIFont *FTClockCoreRenderFont(FTClockFontStore *store, UIFont *previousFont,
 CGPathRef FTClockCoreCreateGlyphPath(NSString *text, UIFont *font,
     CGRect *lineBounds, double *typographicWidth) CF_RETURNS_RETAINED;
  
+CGAffineTransform FTClockCoreGlyphPlacement(CGRect localBounds, CGRect sourceRect,
+    CGSize canvas, double availableHeight);
 CGPathRef FTClockCorePositionGlyph(CGPathRef path, CGRect lineBounds,
     CGRect sourceRect, CGSize canvas, double availableHeight) CF_RETURNS_RETAINED;
 
