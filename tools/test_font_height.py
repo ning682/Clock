@@ -92,7 +92,7 @@ static double FTClockCoreAxisValue(NSString *axis) {
 }
 
 @interface FTClockFontStore : NSObject {
-    CTFontDescriptorRef _descriptor;
+    CGFontRef _graphicsFont;
     NSDictionary *_ranges;
 }
 - (instancetype)initWithURL:(NSURL *)url;
@@ -102,13 +102,11 @@ static double FTClockCoreAxisValue(NSString *axis) {
 @implementation FTClockFontStore
 - (instancetype)initWithURL:(NSURL *)url {
     if ((self = [super init])) {
-        CFArrayRef descriptors = CTFontManagerCreateFontDescriptorsFromURL(
-            (__bridge CFURLRef)url);
-        require(descriptors && CFArrayGetCount(descriptors) == 1,
-                "packaged file must provide exactly one font descriptor");
-        _descriptor = (CTFontDescriptorRef)CFRetain(CFArrayGetValueAtIndex(descriptors, 0));
-        CFRelease(descriptors);
-        CTFontRef font = CTFontCreateWithFontDescriptor(_descriptor, 60, nullptr);
+        CGDataProviderRef provider=CGDataProviderCreateWithURL((__bridge CFURLRef)url);
+        require(provider!=nullptr,"open the exact bundled variable-font file");
+        _graphicsFont=CGFontCreateWithDataProvider(provider); CGDataProviderRelease(provider);
+        require(_graphicsFont!=nullptr,"create CGFont from bundled file");
+        CTFontRef font = CTFontCreateWithGraphicsFont(_graphicsFont,60,nullptr,nullptr);
         require(font != nullptr, "load actual packaged font");
         NSArray *axes = CFBridgingRelease(CTFontCopyVariationAxes(font));
         NSMutableDictionary *ranges = [NSMutableDictionary dictionary];
@@ -126,7 +124,7 @@ static double FTClockCoreAxisValue(NSString *axis) {
     }
     return self;
 }
-- (void)dealloc { if (_descriptor) CFRelease(_descriptor); }
+- (void)dealloc { if (_graphicsFont) CGFontRelease(_graphicsFont); }
 - (double)minimumHeightAxis { return [_ranges[tag(HGHT)][0] doubleValue]; }
 - (id)fontAtPointSize:(double)size heightAxis:(double)height {
     NSMutableDictionary *values = [NSMutableDictionary dictionary];
@@ -137,14 +135,12 @@ static double FTClockCoreAxisValue(NSString *axis) {
         values[keys[i]] = @(std::clamp(requested[i], [range[0] doubleValue],
                                       [range[1] doubleValue]));
     }
-    // Copy the file-backed descriptor: never resolve a system font by name.
-    NSDictionary *attributes = @{(__bridge id)kCTFontVariationAttribute: values};
-    CTFontDescriptorRef descriptor = CTFontDescriptorCreateCopyWithAttributes(
-        _descriptor, (__bridge CFDictionaryRef)attributes);
-    CTFontRef font = CTFontCreateWithFontDescriptor(descriptor, size, nullptr);
-    CFRelease(descriptor);
-    require(font != nullptr, "create actual variable font instance");
-    return CFBridgingRelease(font);
+    CTFontRef base=CTFontCreateWithGraphicsFont(_graphicsFont,size,nullptr,nullptr);
+    if (!base) { require(false,"create base bundled font"); return nil; }
+    CTFontRef varied=CTFontCreateCopyWithVariations(base,(__bridge CFDictionaryRef)values);
+    CFRelease(base);
+    require(varied!=nullptr,"create actual bundled font variation");
+    return CFBridgingRelease(varied);
 }
 @end
 '''

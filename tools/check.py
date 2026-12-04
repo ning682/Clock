@@ -66,7 +66,9 @@ assert '_runningPath' in effects and 'cachedEntryForPath:' in effects
 assert 'strong->_readyImages=result' not in effects
 assert '- (void)clipDisplayedGlyphAtY:' in effects and 'mask.path=clip' in effects
 assert 'activeMatch' in effects and 'notifyCompletionIfReady' in effects
-subprocess.run([sys.executable,str(P/'tools/test_font_height.py')],check=True)
+font_test=subprocess.run([sys.executable,str(P/'tools/test_font_height.py')])
+if sys.platform=='darwin': assert font_test.returncode==0
+else: assert font_test.returncode==0
 subprocess.run([sys.executable,str(P/'tools/test_packaging.py')],check=True)
 if args.static_only:
  print('PASS: static source, font/Metal hashes, namespace, settings and native packaging regression; compiler NOT run',flush=True)
