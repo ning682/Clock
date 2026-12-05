@@ -85,6 +85,14 @@ static CGFloat FTGlyphRasterStrokeScale(CGAffineTransform transform) {
     return std::clamp(verticalScale,CGFloat(0.25),CGFloat(1.0));
 }
 
+static BOOL FTGlyphCompactEdges(CGRect glyphBounds, CGAffineTransform transform, CGFloat referenceHeight) {
+    // HGHT changes the path before placement, so transform.d alone misses
+    // compact settled glyphs. Measure the actual displayed contour as well.
+    const CGFloat height=CGRectGetHeight(glyphBounds)*hypot(transform.c,transform.d);
+    return isfinite(height) && height>0 &&
+        (height<=100.0 || (isfinite(referenceHeight) && referenceHeight>0 && height<referenceHeight*0.75));
+}
+
 @interface FTClockGlyphEffects () {
     CGPathRef _activePath, _requestedPath;
     NSString *_activeIdentity, *_requestedIdentity;
@@ -92,7 +100,7 @@ static CGFloat FTGlyphRasterStrokeScale(CGAffineTransform transform) {
     FTClockGlyphImages *_activeImages, *_readyImages;
     NSArray<CALayer *> *_layers;
     NSArray<CAShapeLayer *> *_fallbackLayers;
-    BOOL _usingExactRaster;
+    BOOL _usingExactRaster, _compact;
     CGRect _containerBounds;
     CGAffineTransform _placement;
     BOOL _visible, _busy, _requestedDark, _activeDark;
@@ -170,7 +178,7 @@ static CGFloat FTGlyphRasterStrokeScale(CGAffineTransform transform) {
     // notification-motion frame waits for the asynchronous distance-field raster.
     return YES;
 }
-- (void)commitGlyphPath:(CGPathRef)path transform:(CGAffineTransform)transform containerBounds:(CGRect)containerBounds {
+- (void)commitGlyphPath:(CGPathRef)path transform:(CGAffineTransform)transform containerBounds:(CGRect)containerBounds referenceHeight:(CGFloat)referenceHeight {
     if (!path || !_requestedPath || !CGPathEqualToPath(_requestedPath,path)) return;
     if (_readyImages && _readyRevision==_revision) {
         CGPathRef active=CGPathRetain(path);
@@ -186,7 +194,8 @@ static CGFloat FTGlyphRasterStrokeScale(CGAffineTransform transform) {
     _containerBounds=containerBounds;
     _displayedGlyphBounds=CGPathGetPathBoundingBox(path);
     _placement=transform;
-    const BOOL exact=FTGlyphRasterTransformPreservesRim(transform) &&
+    _compact=FTGlyphCompactEdges(_displayedGlyphBounds,transform,referenceHeight);
+    const BOOL exact=!_compact && FTGlyphRasterTransformPreservesRim(transform) &&
         _activeImages && _activePath &&
         [_activeIdentity isEqualToString:_requestedIdentity] &&
         _activeDark==_requestedDark && fabs(_activeScale-_requestedScale)<.001 &&
@@ -235,8 +244,10 @@ static CGFloat FTGlyphRasterStrokeScale(CGAffineTransform transform) {
         layer.path=live;
     }
     const CGFloat edgeScale=FTGlyphRasterStrokeScale(transform);
+    const BOOL compact=_compact;
     shadow.shadowRadius=4.0*edgeScale;
     shadow.shadowOffset=CGSizeMake(0,4.0*edgeScale);
+    shadow.shadowOpacity=compact ? 0.0 : 0.22;
     rim.lineWidth=3.0*edgeScale;
     soft.lineWidth=8.0*edgeScale;
     glow.lineWidth=2.0*edgeScale;
@@ -245,7 +256,10 @@ static CGFloat FTGlyphRasterStrokeScale(CGAffineTransform transform) {
     soft.strokeColor=[UIColor colorWithWhite:1 alpha:(_requestedDark?.10:.055)].CGColor;
     glow.strokeColor=[UIColor colorWithWhite:1 alpha:(_requestedDark?.48:.34)].CGColor;
     for (NSUInteger i=0;i<_layers.count;++i) _layers[i].hidden=YES;
-    for (CAShapeLayer *layer in _fallbackLayers) layer.hidden=!_visible;
+    for (NSUInteger i=0;i<_fallbackLayers.count;++i) {
+        const BOOL redundantCompactEdge=compact && (i==0 || i==2 || i==3);
+        _fallbackLayers[i].hidden=!_visible || redundantCompactEdge;
+    }
     CGPathRelease(live);
 }
 - (void)placeIn:(UIView *)container digitView:(UIView *)digit {
@@ -278,8 +292,10 @@ static CGFloat FTGlyphRasterStrokeScale(CGAffineTransform transform) {
     _visible=visible;
     for (CALayer *layer in _layers)
         layer.hidden=!visible || !_usingExactRaster || !layer.contents;
-    for (CAShapeLayer *layer in _fallbackLayers)
-        layer.hidden=!visible || _usingExactRaster || !layer.path;
+    for (NSUInteger i=0;i<_fallbackLayers.count;++i) {
+        const BOOL redundantCompactEdge=_compact && (i==0 || i==2 || i==3);
+        _fallbackLayers[i].hidden=!visible || _usingExactRaster || !_fallbackLayers[i].path || redundantCompactEdge;
+    }
 }
 - (void)enqueueIfNeeded {
     if (_busy || !_requestedPath || _attempted==_revision || _failures>=2) return;
@@ -339,7 +355,7 @@ static CGFloat FTGlyphRasterStrokeScale(CGAffineTransform transform) {
     if (_requestedPath) CGPathRelease(_requestedPath); _requestedPath=NULL;
     _activeImages=nil; _readyImages=nil; _completion=nil;
     _activeIdentity=nil; _requestedIdentity=nil; _displayedGlyphBounds=CGRectZero;
-    _containerBounds=CGRectZero; _usingExactRaster=NO;
+    _containerBounds=CGRectZero; _usingExactRaster=NO; _compact=NO;
     _readyRevision=0; _attempted=NSUIntegerMax; _visible=NO;
     for (CALayer *layer in [_layers arrayByAddingObjectsFromArray:_fallbackLayers]) {
         layer.hidden=YES; layer.contents=nil;

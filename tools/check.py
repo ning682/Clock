@@ -55,11 +55,12 @@ assert 'fontAtPointSize:pointSize heightAxis:height' in render_font
 assert 'if (available < natural)' in render_font
 assert 'fontAtPointSize:pointSize heightAxis:minimum' in render_font
 assert 'height = fma(height - minimum, ratio, minimum)' in render_font
-assert 'nearest,&fittedHeight,NULL,NULL,NULL' in state
+assert 'nearest,&fittedHeight,NULL,&naturalHeight,NULL' in state
+assert 'referenceHeight:naturalHeight-FTClockFit::verticalInsets' in state
 identity=state.split('NSString *identity=font ?',1)[1].split(' : nil;',1)[0]
 assert 'contentIdentity stringByAppendingFormat:@"|%.17g",fittedHeight' in identity
 assert 'self.glyphContentIdentity=contentIdentity' in state
-assert control['Version']=='1.0.11'
+assert control['Version']=='1.0.12'
 assert 'prepareGlyphPath:' in effects and 'commitGlyphPath:' in effects
 assert '_usingExactRaster=exact' in effects
 assert 'FTGlyphRasterTransformPreservesRim(transform)' in effects
@@ -72,7 +73,13 @@ assert 'CGPathEqualToPath(_activePath,path)' in effects
 assert 'if (!_usingExactRaster || !_activeImages || !_activePath) return;' in effects
 assert 'identity:self.glyphContentIdentity' in state
 assert '[self.glyphEffects prepareGlyphPath:path' in state
-assert '[self.glyphEffects commitGlyphPath:path transform:placement containerBounds:frame]' in state
+assert '[self.glyphEffects commitGlyphPath:path transform:placement containerBounds:frame referenceHeight:referenceHeight]' in state
+assert 'const BOOL exact=!_compact && FTGlyphRasterTransformPreservesRim(transform)' in effects
+assert '_compact=FTGlyphCompactEdges(_displayedGlyphBounds,transform,referenceHeight)' in effects
+assert 'height<=100.0' in effects and 'height<referenceHeight*0.75' in effects
+refresh=effects.split('- (void)refreshWithTrait:',1)[1].split('- (void)enqueueIfNeeded {',1)[0]
+assert 'redundantCompactEdge=_compact' in refresh
+assert 'shadow.shadowOpacity=compact ? 0.0 : 0.22' in effects
 assert 'layoutFallbackForPath:path transform:transform bounds:containerBounds' in effects
 assert 'shadow.shadowPath=live' in effects
 assert 'CGRectApplyAffineTransform(fitted,_placement)' not in effects

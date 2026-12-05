@@ -3,7 +3,7 @@
 
 @interface FTClockGlyphEffects : NSObject
 - (BOOL)prepareGlyphPath:(CGPathRef)path identity:(NSString *)identity trait:(UITraitCollection *)trait completion:(void (^)(void))completion;
-- (void)commitGlyphPath:(CGPathRef)path transform:(CGAffineTransform)transform containerBounds:(CGRect)containerBounds;
+- (void)commitGlyphPath:(CGPathRef)path transform:(CGAffineTransform)transform containerBounds:(CGRect)containerBounds referenceHeight:(CGFloat)referenceHeight;
 - (void)placeIn:(UIView *)container digitView:(UIView *)digit;
 - (void)refreshWithTrait:(UITraitCollection *)trait visible:(BOOL)visible;
 - (void)reset;

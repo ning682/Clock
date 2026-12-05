@@ -134,7 +134,7 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
 - (void)refreshGlyphEffects;
 - (void)applyPath:(CGPathRef)path bounds:(CGRect)lineBounds
           source:(CGRect)source container:(UIView *)container canvas:(CGSize)canvas
-     available:(double)available mode:(NSInteger)mode safeWhite:(BOOL)safeWhite
+     available:(double)available referenceHeight:(double)referenceHeight mode:(NSInteger)mode safeWhite:(BOOL)safeWhite
           reason:(NSString *)reason visible:(UIView *)visible;
 @end
 
@@ -350,9 +350,9 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
     } else {
         NSString *text=label.text.length ? label.text : label.attributedText.string;
         const double sizeScale=FTClockCoreNumber(@"Clock.VariableFont.SizeScale",1.25);
-        double fittedHeight=FTClockCoreAxisValue(@"height");
+        double fittedHeight=FTClockCoreAxisValue(@"height"), naturalHeight=0;
         UIFont *font=FTClockCoreRenderFont(FTClockFontStore.shared,self.previousFont,text,source,
-            nearest,&fittedHeight,NULL,NULL,NULL);
+            nearest,&fittedHeight,NULL,&naturalHeight,NULL);
         NSString *contentIdentity=[NSString stringWithFormat:@"%@|%@|%.17g|%.17g|%.17g|%.17g|%.17g|%.17g",
             text,self.previousFont.fontName,self.previousFont.pointSize,sizeScale,
             FTClockCoreAxisValue(@"weight"),FTClockCoreAxisValue(@"width"),
@@ -386,7 +386,8 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
                                      fmax(natural,self.previousLabelFrame.size.height));
             self.renderCanvasSize=canvas;
             [self applyPath:local bounds:localBounds source:source container:container
-                canvas:canvas available:available mode:mode safeWhite:safeWhite reason:reason visible:visible];
+                canvas:canvas available:available referenceHeight:naturalHeight-FTClockFit::verticalInsets
+                mode:mode safeWhite:safeWhite reason:reason visible:visible];
         } else self.lastSignature=nil;
     }
     self.applying=NO;
@@ -403,7 +404,7 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
  
 - (void)applyPath:(CGPathRef)path bounds:(CGRect)lineBounds
           source:(CGRect)source container:(UIView *)container canvas:(CGSize)canvas
-     available:(double)available mode:(NSInteger)mode safeWhite:(BOOL)safeWhite
+     available:(double)available referenceHeight:(double)referenceHeight mode:(NSInteger)mode safeWhite:(BOOL)safeWhite
           reason:(NSString *)reason visible:(UIView *)visible {
     const CGRect frame=container.bounds;
     const CGAffineTransform placement=FTClockCoreGlyphPlacement(lineBounds,source,canvas,available);
@@ -530,7 +531,7 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
     if (maskChanged) [self.glassView.layer setNeedsDisplay];
     self.glyphMaskLayer.path=transformed;
     if (effectsEnabled) {
-        [self.glyphEffects commitGlyphPath:path transform:placement containerBounds:frame];
+        [self.glyphEffects commitGlyphPath:path transform:placement containerBounds:frame referenceHeight:referenceHeight];
     } else {
         [self.glyphEffects reset]; self.glyphEffects=nil;
     }
