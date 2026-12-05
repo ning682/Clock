@@ -174,6 +174,14 @@ static void assertCurrentContour(FTClockGlyphEffects *f,CGPathRef p,CGAffineTran
     for(CALayer *layer in raster) require(layer.hidden,"old SDF edge bitmap never stretches across different HGHT contour");
     CGPathRelease(expected);
 }
+static void assertFallbackScale(FTClockGlyphEffects *f,CGFloat scale) {
+    auto e=fallback(f);
+    require(std::abs(e[1].lineWidth-3.0*scale)<.01,"hard rim width follows vertical compression");
+    require(std::abs(e[2].lineWidth-8.0*scale)<.01,"soft rim width follows vertical compression");
+    require(std::abs(e[3].lineWidth-2.0*scale)<.01,"glow width follows vertical compression");
+    require(std::abs(e[0].shadowRadius-4.0*scale)<.01 && std::abs(e[0].shadowOffset.height-4.0*scale)<.01,
+            "fallback shadow follows vertical compression");
+}
 static void assertLayerOrder(FTClockGlyphEffects *f,CALayer *digit) {
     NSArray<CALayer*> *siblings=digit.superlayer.sublayers;
     NSUInteger i=[siblings indexOfObjectIdenticalTo:digit];
@@ -213,9 +221,9 @@ int main(int argc,const char **argv) { @autoreleasepool {
     gateRaster=false;
     until(^BOOL{return notifications>0;},"initial exact font raster callback"); pump(.01);
     [f commitGlyphPath:full.path transform:T containerBounds:bounds]; assertExactRaster(f);
-    CGAffineTransform compressed=CGAffineTransformMake(1,0,0,.94,72,80);
+    CGAffineTransform compressed=CGAffineTransformMake(1,0,0,.45,72,80);
     [f commitGlyphPath:full.path transform:compressed containerBounds:bounds];
-    assertCurrentContour(f,full.path,compressed,bounds);
+    assertCurrentContour(f,full.path,compressed,bounds); assertFallbackScale(f,.45);
     [f commitGlyphPath:full.path transform:T containerBounds:bounds]; assertExactRaster(f);
     require([f prepareGlyphPath:prior.path identity:@"23:25|font" trait:trait completion:exactReady],"new HGHT submits against same content identity");
     [f commitGlyphPath:prior.path transform:T containerBounds:bounds];

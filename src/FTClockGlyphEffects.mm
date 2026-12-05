@@ -80,6 +80,11 @@ static BOOL FTGlyphRasterTransformPreservesRim(CGAffineTransform transform) {
            fabs(transform.a*transform.c+transform.b*transform.d)<=orthogonalityTolerance;
 }
 
+static CGFloat FTGlyphRasterStrokeScale(CGAffineTransform transform) {
+    const CGFloat verticalScale=hypot(transform.c,transform.d);
+    return std::clamp(verticalScale,CGFloat(0.25),CGFloat(1.0));
+}
+
 @interface FTClockGlyphEffects () {
     CGPathRef _activePath, _requestedPath;
     NSString *_activeIdentity, *_requestedIdentity;
@@ -229,6 +234,12 @@ static BOOL FTGlyphRasterTransformPreservesRim(CGAffineTransform transform) {
         layer.transform=CATransform3DIdentity;
         layer.path=live;
     }
+    const CGFloat edgeScale=FTGlyphRasterStrokeScale(transform);
+    shadow.shadowRadius=4.0*edgeScale;
+    shadow.shadowOffset=CGSizeMake(0,4.0*edgeScale);
+    rim.lineWidth=3.0*edgeScale;
+    soft.lineWidth=8.0*edgeScale;
+    glow.lineWidth=2.0*edgeScale;
     shadow.shadowPath=live;
     rim.strokeColor=[UIColor colorWithWhite:0 alpha:(_requestedDark?.22:.13)].CGColor;
     soft.strokeColor=[UIColor colorWithWhite:1 alpha:(_requestedDark?.10:.055)].CGColor;

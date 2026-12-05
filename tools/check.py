@@ -59,11 +59,14 @@ assert 'nearest,&fittedHeight,NULL,NULL,NULL' in state
 identity=state.split('NSString *identity=font ?',1)[1].split(' : nil;',1)[0]
 assert 'contentIdentity stringByAppendingFormat:@"|%.17g",fittedHeight' in identity
 assert 'self.glyphContentIdentity=contentIdentity' in state
-assert control['Version']=='1.0.10'
+assert control['Version']=='1.0.11'
 assert 'prepareGlyphPath:' in effects and 'commitGlyphPath:' in effects
 assert '_usingExactRaster=exact' in effects
 assert 'FTGlyphRasterTransformPreservesRim(transform)' in effects
 assert 'fabs(sx-sy)<=tolerance' in effects
+assert 'FTGlyphRasterStrokeScale(transform)' in effects
+assert 'rim.lineWidth=3.0*edgeScale' in effects and 'soft.lineWidth=8.0*edgeScale' in effects
+assert 'glow.lineWidth=2.0*edgeScale' in effects and 'shadow.shadowRadius=4.0*edgeScale' in effects
 assert '[_activeIdentity isEqualToString:_requestedIdentity]' in effects
 assert 'CGPathEqualToPath(_activePath,path)' in effects
 assert 'if (!_usingExactRaster || !_activeImages || !_activePath) return;' in effects
