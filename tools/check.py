@@ -60,7 +60,7 @@ assert 'referenceHeight:naturalHeight-FTClockFit::verticalInsets' in state
 identity=state.split('NSString *identity=font ?',1)[1].split(' : nil;',1)[0]
 assert 'contentIdentity stringByAppendingFormat:@"|%.17g",fittedHeight' in identity
 assert 'self.glyphContentIdentity=contentIdentity' in state
-assert control['Version']=='1.0.14'
+assert control['Version']=='1.0.15'
 assert 'FTInstallClockEditor();' in (P/'src/FTClock.mm').read_text()
 assert 'FTClockEditorStateForHost' in integration and 'FTClockEditorContainsView' in integration
 assert 'FTClockWithEditorPreferences' in state and 'renderedGlyphBounds' in state
@@ -68,6 +68,9 @@ assert (P/'src/FTClockEditor.h').is_file() and (P/'src/FTClockEditor.mm').is_fil
 assert (P/'src/FTClockEditorMath.h').is_file() and (P/'src/FTClockEditorPreferences.mm').is_file()
 editor_src=(P/'src/FTClockEditor.mm').read_text()
 assert 'C18ResizeHandle' in editor_src and 'ControlCenter18.dylib' in editor_src
+assert 'FTClockCC18ResizeHandle' in editor_src and 'FTEProcessEligible' in editor_src
+assert 'folderLight' in editor_src and 'SBIconCloseBox' in editor_src
+assert 'queue:NSOperationQueue.mainQueue' not in editor_src
 assert '@@:@@Qd@?' in editor_src and '@@:@@Qdd' not in editor_src
 assert 'FTEHandleCornerRadius' in editor_src and 'FTClockBackdropFilterDidAttachNotification' in editor_src
 assert 'FTClockSaveEditorDimensions' in editor_src and 'FTClockEditorMath' in editor_src

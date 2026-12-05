@@ -475,12 +475,16 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
     const BOOL maskChanged=!self.glyphMaskLayer.path ||
         !CGPathEqualToPath(self.glyphMaskLayer.path,transformed) ||
         !CGSizeEqualToSize(self.publishedMaskSize,frame.size);
-    if (needsBackendMask && maskChanged && !FTClockPublishMask(transformed,frame.size)) {
-        self.lastSignature=nil;
-        CGPathRelease(transformed);
-        return;
+    BOOL maskPublished=YES;
+    if (needsBackendMask && maskChanged) {
+        maskPublished=FTClockPublishMask(transformed,frame.size);
+        if (!maskPublished && !self.editorPreview) {
+            self.lastSignature=nil;
+            CGPathRelease(transformed);
+            return;
+        }
     }
-    self.publishedMaskSize=needsBackendMask ? frame.size : CGSizeZero;
+    self.publishedMaskSize=(needsBackendMask && maskPublished) ? frame.size : CGSizeZero;
     [CATransaction begin]; [CATransaction setDisableActions:YES];
     if (!self.glassView) {
         self.glassView=[[FTClockBackdropView alloc] initWithFrame:frame groupName:nil
@@ -499,10 +503,12 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
     if (self.pullBlurView.superview!=container) {
         [self.pullBlurView removeFromSuperview]; [container addSubview:self.pullBlurView];
     }
+    const BOOL editorFallbackGlass=self.editorPreview && !mode && !safeWhite &&
+        (!maskPublished || !self.glassView.lgFilterAttached);
     FTClockRainbowLayers color;
     color.colorOverlayView=self.colorOverlayView; color.colorGradientLayer=self.colorGradientLayer;
     color.colorMaskView=self.colorMaskView; color.colorMaskLayer=self.colorMaskLayer;
-    if (mode || safeWhite) {
+    if (mode || safeWhite || editorFallbackGlass) {
         FTClockCoreEnsureRainbow(color,container,frame);
         self.colorOverlayView=color.colorOverlayView; self.colorGradientLayer=color.colorGradientLayer;
         self.colorMaskView=color.colorMaskView; self.colorMaskLayer=color.colorMaskLayer;
@@ -522,8 +528,9 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
             self.colorOverlayView.frame=frame;
             self.colorMaskView.frame=self.colorOverlayView.bounds;
             self.colorMaskLayer.frame=self.colorMaskView.bounds;
-            UIColor *solid=safeWhite ? UIColor.whiteColor : FTClockCoreColor(
-                FTClockCoreString(@"Clock.CustomColor.Hex",@"#FFFFFF"),UIColor.whiteColor);
+            UIColor *solid=editorFallbackGlass ? [UIColor colorWithWhite:1.0 alpha:0.24] :
+                (safeWhite ? UIColor.whiteColor : FTClockCoreColor(
+                FTClockCoreString(@"Clock.CustomColor.Hex",@"#FFFFFF"),UIColor.whiteColor));
             self.colorGradientLayer.colors=@[(__bridge id)solid.CGColor,(__bridge id)solid.CGColor];
             self.colorOverlayView.alpha=1.0;
         }

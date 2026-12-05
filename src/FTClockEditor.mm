@@ -14,6 +14,21 @@
 
 @class FTClockEditorSession;
 @class FTClockEditorOverlay;
+@interface FTClockCC18ResizeHandle : UIView {
+    UIView *_material;
+    UIView *_whiteTint;
+    UIView *_highlight;
+    CAShapeLayer *_mask;
+    UIPanGestureRecognizer *_pan;
+    BOOL _highlighted;
+}
+@property(nonatomic,readonly) UIPanGestureRecognizer *pan;
++ (CGRect)frameForModuleBounds:(CGRect)bounds cornerRadius:(double)radius;
++ (UIBezierPath *)_pathWithOrigin:(CGPoint)origin;
+- (instancetype)initWithIconCornerRadius:(double)radius;
+- (void)animateIn;
+- (void)setHighlighted:(BOOL)highlighted;
+@end
 @interface FTClockEditorWeakSession : NSObject
 @property(nonatomic,weak) FTClockEditorSession *session;
 @end
@@ -41,6 +56,7 @@
 @property(nonatomic,copy) NSDictionary *draft;
 @property(nonatomic,copy) NSDictionary *beganDraft;
 @property(nonatomic) CGRect beganBounds;
+@property(nonatomic) CGRect lastHostFrame;
 @property(nonatomic) CGPoint pendingTranslation;
 @property(nonatomic) BOOL pending, dirty, dragging, suspended, ended, refreshing;
 @property(nonatomic) BOOL requestInFlight, commitAttempted;
@@ -66,10 +82,15 @@ struct FTERequestContext {
 };
 using FTEDimensions = FTClockEditorMath::Parameters;
 static constexpr double FTEHandleCornerRadius = 22.0;
+static constexpr double FTEHandleInset = 13.333333333333334;
+static constexpr double FTEHandleOutset = 6.666666666666667;
+static constexpr double FTEHandleOriginOffset = 12.333333333333334;
+static constexpr double FTEHandleHitSize = 43.66666666666667;
 static char FTERootSessionKey, FTEHostStateKey, FTEHostSessionKey;
 static char FTEBlockedRootKey, FTEQueuedRootKey, FTEGateGenerationKey;
 static NSUInteger FTELogCount, FTEGateGeneration = 1, FTERetryCount;
 static BOOL FTEInstallQueued, FTEAcceptanceReady;
+static bool FTEBundleQueued;
 static NSMutableSet<NSString *> *FTELogKeys, *FTEHooked, *FTEFailed;
 static NSHashTable<UIViewController *> *FTERoots;
 static NSHashTable<FTClockEditorSession *> *FTESessions;
@@ -81,6 +102,7 @@ typedef id (*FTEHandleInitFunction)(id __attribute__((ns_consumed)), SEL, double
     __attribute__((ns_returns_retained));
 
 // All file-local functions are declared before their first definition.
+static BOOL FTEProcessEligible(void);
 static void FTELogOnce(FTClockEditorSession *, NSString *, NSString *);
 static const char *FTEUnqualifiedType(const char *);
 static BOOL FTEEqualType(const char *, const char *);
@@ -100,6 +122,7 @@ static BOOL FTEEditorABI(id);
 static BOOL FTEEditorScope(UIViewController *, id *, id *, UIView **, UIView **);
 static BOOL FTEHasModal(UIViewController *, id);
 static UIView *FTEUniqueHost(UIView *, UIView *);
+static Class FTELiveCC18HandleClass(void);
 static Class FTEHandleClass(void);
 static UIView *FTECreateHandle(UIPanGestureRecognizer **);
 static void FTEHighlight(UIView *, BOOL);
@@ -116,6 +139,7 @@ static BOOL FTEInstallMoveHook(Class);
 static void FTEInstallAvailable(void);
 static void FTEScheduleInstall(void);
 static void FTERefreshKnownRoots(void);
+static void FTEBootstrap(void);
 
 @implementation FTClockEditorWeakSession
 @end
@@ -132,6 +156,152 @@ static void FTERefreshKnownRoots(void);
     return [handle hitTest:local withEvent:event];
 }
 @end
+
+// Exact 1:1 port of CC18's C18ResizeHandle for processes (such as PosterBoard)
+// where ControlCenter18.dylib is not injected.
+@implementation FTClockCC18ResizeHandle
+- (UIPanGestureRecognizer *)pan { return _pan; }
++ (CGRect)frameForModuleBounds:(CGRect)bounds cornerRadius:(double)radius {
+    CGFloat side=(CGFloat)(radius+FTEHandleInset);
+    return CGRectMake(CGRectGetMaxX(bounds)+(CGFloat)FTEHandleOutset-side,
+                      CGRectGetMaxY(bounds)+(CGFloat)FTEHandleOutset-side,
+                      side,side);
+}
++ (UIBezierPath *)_pathWithOrigin:(CGPoint)origin {
+    UIBezierPath *path=[UIBezierPath bezierPath];
+    CGFloat ox=origin.x, oy=origin.y;
+    [path moveToPoint:CGPointMake(ox+11.5,oy)];
+    [path addArcWithCenter:CGPointMake(ox,oy) radius:11.5 startAngle:0.0 endAngle:(CGFloat)M_PI_2 clockwise:YES];
+    [path addArcWithCenter:CGPointMake(ox,oy+18.0) radius:6.5 startAngle:(CGFloat)(-M_PI_2) endAngle:(CGFloat)M_PI_2 clockwise:NO];
+    [path addArcWithCenter:CGPointMake(ox,oy) radius:24.5 startAngle:(CGFloat)M_PI_2 endAngle:0.0 clockwise:NO];
+    [path addArcWithCenter:CGPointMake(ox+18.0,oy) radius:6.5 startAngle:0.0 endAngle:(CGFloat)(-M_PI) clockwise:NO];
+    [path closePath];
+    return path;
+}
+- (instancetype)initWithIconCornerRadius:(double)radius {
+    CGFloat side=(CGFloat)(radius+FTEHandleInset);
+    if (!(self=[super initWithFrame:CGRectMake(0.0,0.0,side,side)])) return nil;
+    self.backgroundColor=UIColor.clearColor;
+    self.opaque=NO;
+    self.clipsToBounds=NO;
+    @try {
+        Class materialClass=NSClassFromString(@"MTMaterialView");
+        NSBundle *bundle=[NSBundle bundleWithIdentifier:@"com.apple.SpringBoardHome"] ?:
+            [NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/SpringBoardHome.framework"];
+        if (materialClass && [materialClass isSubclassOfClass:UIView.class] && bundle &&
+            FTEHas((id)materialClass,"materialViewWithRecipeNamed:inBundle:options:initialWeighting:scaleAdjustment:","@@:@@Qd@?",YES)) {
+            id created=((id (*)(id,SEL,id,id,unsigned long long,double,id))objc_msgSend)(
+                (id)materialClass,
+                sel_registerName("materialViewWithRecipeNamed:inBundle:options:initialWeighting:scaleAdjustment:"),
+                @"folderLight",bundle,0ULL,1.0,nil);
+            if ([created isKindOfClass:UIView.class]) {
+                _material=created;
+                if (FTEHas(_material,"setGroupNameBase:","v@:@",NO))
+                    ((void (*)(id,SEL,id))objc_msgSend)(_material,sel_registerName("setGroupNameBase:"),@"SBIconCloseBox");
+            }
+        }
+    } @catch (__unused NSException *exception) { _material=nil; }
+    if (!_material) {
+        _material=[[UIVisualEffectView alloc] initWithEffect:
+            [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterialLight]];
+    }
+    _material.frame=self.bounds;
+    _material.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    _material.userInteractionEnabled=NO;
+    [self addSubview:_material];
+
+    _whiteTint=[[UIView alloc] initWithFrame:self.bounds];
+    _whiteTint.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    _whiteTint.backgroundColor=UIColor.whiteColor;
+    _whiteTint.alpha=0.42;
+    _whiteTint.userInteractionEnabled=NO;
+    [self addSubview:_whiteTint];
+
+    _highlight=[[UIView alloc] initWithFrame:self.bounds];
+    _highlight.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    _highlight.backgroundColor=UIColor.blackColor;
+    _highlight.alpha=0.0;
+    _highlight.userInteractionEnabled=NO;
+    Class filterClass=NSClassFromString(@"CAFilter");
+    if (filterClass && FTEHas((id)filterClass,"filterWithType:","@@:@",YES)) {
+        @try {
+            id atop=((id (*)(id,SEL,id))objc_msgSend)((id)filterClass,sel_registerName("filterWithType:"),@"sourceAtop");
+            if (atop) _highlight.layer.compositingFilter=atop;
+        } @catch (__unused NSException *exception) {}
+    }
+    [self addSubview:_highlight];
+
+    CGFloat origin=(CGFloat)(radius-FTEHandleOriginOffset);
+    _mask=[CAShapeLayer layer];
+    _mask.fillColor=UIColor.blackColor.CGColor;
+    _mask.path=[FTClockCC18ResizeHandle _pathWithOrigin:CGPointMake(origin,origin)].CGPath;
+    self.layer.mask=_mask;
+
+    if (filterClass && FTEHas((id)filterClass,"filterWithType:","@@:@",YES)) {
+        @try {
+            id brightness=((id (*)(id,SEL,id))objc_msgSend)((id)filterClass,sel_registerName("filterWithType:"),@"colorBrightness");
+            id saturation=((id (*)(id,SEL,id))objc_msgSend)((id)filterClass,sel_registerName("filterWithType:"),@"colorSaturate");
+            if (brightness && saturation) {
+                [brightness setValue:@"highlightBrightness" forKey:@"name"];
+                [brightness setValue:@0.0 forKey:@"inputAmount"];
+                [saturation setValue:@"highlightSaturation" forKey:@"name"];
+                [saturation setValue:@1.0 forKey:@"inputAmount"];
+                self.layer.filters=@[brightness,saturation];
+            }
+        } @catch (__unused NSException *exception) {}
+    }
+
+    _pan=[[UIPanGestureRecognizer alloc] init];
+    _pan.delaysTouchesBegan=NO;
+    if (FTEHas(_pan,"_setHysteresis:","v@:d",NO))
+        ((void (*)(id,SEL,double))objc_msgSend)(_pan,sel_registerName("_setHysteresis:"),0.0);
+    [self addGestureRecognizer:_pan];
+    return self;
+}
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    CGRect hit=CGRectMake(CGRectGetMaxX(self.bounds)-(CGFloat)FTEHandleOutset-22.0,
+                          CGRectGetMaxY(self.bounds)-(CGFloat)FTEHandleOutset-22.0,
+                          (CGFloat)FTEHandleHitSize,(CGFloat)FTEHandleHitSize);
+    return CGRectContainsPoint(hit,point);
+}
+- (void)animateIn {
+    CASpringAnimation *scale=[CASpringAnimation animationWithKeyPath:@"transform.scale"];
+    scale.mass=1.0;
+    scale.stiffness=168.211;
+    scale.damping=22.0484;
+    scale.initialVelocity=0.0;
+    scale.fromValue=@0.2;
+    scale.toValue=@1.0;
+    scale.duration=scale.settlingDuration;
+    [self.layer addAnimation:scale forKey:@"ftClockHandleIn"];
+}
+- (void)setHighlighted:(BOOL)highlighted {
+    if (_highlighted==highlighted) return;
+    _highlighted=highlighted;
+    void (^apply)(void)=^{
+        self->_highlight.alpha=highlighted ? 0.16 : 0.0;
+        @try {
+            if (self.layer.filters.count>=2) {
+                [self.layer setValue:@(highlighted ? 0.12 : 0.0) forKeyPath:@"filters.highlightBrightness.inputAmount"];
+                [self.layer setValue:@(highlighted ? 1.2 : 1.0) forKeyPath:@"filters.highlightSaturation.inputAmount"];
+            }
+        } @catch (__unused NSException *exception) {}
+    };
+    if (highlighted) [UIView performWithoutAnimation:apply];
+    else [UIView animateWithDuration:0.18 animations:apply];
+}
+@end
+
+static BOOL FTEProcessEligible(void) {
+    if (objc_getClass("PREditorRootViewController") || objc_getClass("PREditor")) return YES;
+    NSString *process=FTProcess();
+    if (!process.length) return NO;
+    if ([process isEqualToString:@"com.apple.springboard"] ||
+        [process isEqualToString:@"SpringBoard"]) return YES;
+    if ([process rangeOfString:@"Poster" options:NSCaseInsensitiveSearch].location!=NSNotFound) return YES;
+    if ([process rangeOfString:@"Wallpaper" options:NSCaseInsensitiveSearch].location!=NSNotFound) return YES;
+    return NO;
+}
 
 static void FTELogOnce(FTClockEditorSession *session, NSString *key, NSString *message) {
     if (!NSThread.isMainThread || FTELogCount>=128) return;
@@ -322,13 +492,12 @@ static UIView *FTEUniqueHost(UIView *timeView, UIView *container) {
     return stack.count ? nil : found;
 }
 
-static Class FTEHandleClass(void) {
+static Class FTELiveCC18HandleClass(void) {
     Class cls=NSClassFromString(@"C18ResizeHandle");
     const char *image=cls ? class_getImageName(cls) : nullptr;
     NSString *path=image ? [NSString stringWithUTF8String:image] : nil;
     if (!cls || ![cls isSubclassOfClass:UIView.class] ||
         ![path.lastPathComponent isEqualToString:@"ControlCenter18.dylib"]) {
-        FTELogOnce(nil,@"cc18-unavailable",@"C18ResizeHandle is not locally provided by ControlCenter18.dylib; native editor retained");
         return Nil;
     }
     struct Check { const char *selector, *type; bool meta; };
@@ -340,7 +509,7 @@ static Class FTEHandleClass(void) {
         Method method=check.meta ? class_getClassMethod(cls,sel_registerName(check.selector)) :
             class_getInstanceMethod(cls,sel_registerName(check.selector));
         if (!FTEMatches(method,check.type)) {
-            FTELogOnce(nil,@"cc18-abi",@"CC18 handle runtime ABI mismatch; native editor retained"); return Nil;
+            FTELogOnce(nil,@"cc18-abi",@"CC18 handle runtime ABI mismatch; using local CC18 port"); return Nil;
         }
     }
     Class material=NSClassFromString(@"MTMaterialView"), filter=NSClassFromString(@"CAFilter");
@@ -352,28 +521,42 @@ static Class FTEHandleClass(void) {
         !FTEHas((id)material,"materialViewWithRecipeNamed:inBundle:options:initialWeighting:scaleAdjustment:","@@:@@Qd@?",YES) ||
         !bundle.bundlePath.length || !ivar || !ivarType || *FTEUnqualifiedType(ivarType)!='@' ||
         ivar_getOffset(ivar)<0 || (size_t)ivar_getOffset(ivar)+sizeof(id)>class_getInstanceSize(cls)) {
-        FTELogOnce(nil,@"cc18-material",@"CC18 system material/filter/SpringBoardHome dependency missing or incompatible; native editor retained");
+        FTELogOnce(nil,@"cc18-material",@"CC18 live dependency incomplete; using local CC18 port");
         return Nil;
     }
     return cls;
 }
+static Class FTEHandleClass(void) {
+    return FTELiveCC18HandleClass() ?: FTClockCC18ResizeHandle.class;
+}
 static UIView *FTECreateHandle(UIPanGestureRecognizer **panOut) {
-    Class cls=FTEHandleClass(); if (!cls) return nil;
-    @try {
-        // Exactly one newly allocated, owned instance. Never touch a CC18-owned handle.
-        id allocated=[(id)cls alloc];
-        UIView *handle=((FTEHandleInitFunction)objc_msgSend)(allocated,sel_registerName("initWithIconCornerRadius:"),FTEHandleCornerRadius);
-        if (!handle || object_getClass(handle)!=cls || handle.superview) return nil;
-        id material=object_getIvar(handle,class_getInstanceVariable(cls,"_material"));
-        id pan=FTEObject(handle,"pan");
-        if (!material || ![material isKindOfClass:NSClassFromString(@"MTMaterialView")] ||
-            ![pan isKindOfClass:UIPanGestureRecognizer.class] || [(UIPanGestureRecognizer *)pan view]!=handle) {
-            FTELogOnce(nil,@"cc18-instance",@"New CC18 handle has no material or no owned pan; native editor retained"); return nil;
+    Class live=FTELiveCC18HandleClass();
+    if (live) {
+        @try {
+            // Prefer a fresh instance of ControlCenter18's live class when loaded in-process.
+            id allocated=[(id)live alloc];
+            UIView *handle=((FTEHandleInitFunction)objc_msgSend)(allocated,sel_registerName("initWithIconCornerRadius:"),FTEHandleCornerRadius);
+            if (handle && object_getClass(handle)==live && !handle.superview) {
+                id material=object_getIvar(handle,class_getInstanceVariable(live,"_material"));
+                id pan=FTEObject(handle,"pan");
+                if (material && [material isKindOfClass:NSClassFromString(@"MTMaterialView")] &&
+                    [pan isKindOfClass:UIPanGestureRecognizer.class] && [(UIPanGestureRecognizer *)pan view]==handle) {
+                    if (panOut) *panOut=pan;
+                    return handle;
+                }
+            }
+        } @catch (__unused NSException *exception) {
+            FTELogOnce(nil,@"cc18-init-exception",@"Live CC18 handle init failed; falling back to local CC18 port");
         }
-        if (panOut) *panOut=pan;
+    }
+    @try {
+        FTClockCC18ResizeHandle *handle=[[FTClockCC18ResizeHandle alloc] initWithIconCornerRadius:FTEHandleCornerRadius];
+        if (!handle || !handle.pan || handle.pan.view!=handle) return nil;
+        if (panOut) *panOut=handle.pan;
         return handle;
     } @catch (__unused NSException *exception) {
-        FTELogOnce(nil,@"cc18-init-exception",@"CC18 handle initialization failed; native editor retained"); return nil;
+        FTELogOnce(nil,@"cc18-port-exception",@"Local CC18 handle port init failed; native editor retained");
+        return nil;
     }
 }
 static void FTEHighlight(UIView *handle, BOOL value) {
@@ -437,7 +620,11 @@ static void FTEHighlight(UIView *handle, BOOL value) {
             }
         }
         [self setPreviewSuspended:FTEHasModal(root,editor)];
-        if (!self.suspended) { self.overlay.frame=root.view.bounds; [self didRender]; }
+        if (!self.suspended) {
+            self.overlay.frame=root.view.bounds;
+            [self.state reassertNativeTimeHidden];
+            [self didRender];
+        }
     } @finally { self.refreshing=NO; }
 }
 - (void)setPreviewSuspended:(BOOL)value {
@@ -522,6 +709,20 @@ static void FTEHighlight(UIView *handle, BOOL value) {
         [self refresh];
         if (self.ended || self.suspended) return;
         [self consumePendingTranslation];
+        if (!self.state.hasRenderedGlyph) {
+            self.dirty=YES;
+        } else if (self.host && self.root.viewIfLoaded) {
+            CGRect hostFrame=[self.host convertRect:self.host.bounds toView:self.root.viewIfLoaded];
+            if (FTERectValid(hostFrame) &&
+                (!FTERectValid(self.lastHostFrame) ||
+                 fabs(CGRectGetMinX(hostFrame)-CGRectGetMinX(self.lastHostFrame))>0.5 ||
+                 fabs(CGRectGetMinY(hostFrame)-CGRectGetMinY(self.lastHostFrame))>0.5 ||
+                 fabs(CGRectGetWidth(hostFrame)-CGRectGetWidth(self.lastHostFrame))>0.5 ||
+                 fabs(CGRectGetHeight(hostFrame)-CGRectGetHeight(self.lastHostFrame))>0.5)) {
+                self.lastHostFrame=hostFrame;
+                self.dirty=YES;
+            }
+        }
         if (self.dirty) {
             self.dirty=NO; self.state.editorPreferences=self.draft;
             [self.state applyReason:@"editor.frame"]; // One complete pipeline apply per display frame.
@@ -796,11 +997,7 @@ static void FTEInstallAvailable(void) {
             FTELogOnce(nil,@"acceptance-gate",@"acceptance/lifecycle ABI unavailable; dragging and preview remain disabled");
     }
     FTERefreshKnownRoots();
-    NSString *process=FTProcess();
-    BOOL editorCandidate=root || editor || [process isEqualToString:@"com.apple.springboard"] ||
-        [process isEqualToString:@"SpringBoard"] ||
-        [process rangeOfString:@"Poster" options:NSCaseInsensitiveSearch].location!=NSNotFound;
-    if (editorCandidate && FTERetryCount<12 && (!FTEAcceptanceReady || !NSClassFromString(@"C18ResizeHandle")))
+    if (FTEProcessEligible() && FTERetryCount<12 && !FTEAcceptanceReady)
         FTEScheduleInstall();
 }
 static void FTEScheduleInstall(void) {
@@ -813,34 +1010,64 @@ static void FTEScheduleInstall(void) {
 static void FTERefreshKnownRoots(void) {
     for (UIViewController *root in FTERoots.allObjects) FTEQueueRoot(root);
 }
-void FTInstallClockEditor(void) {
-    if (!NSThread.isMainThread) {
-        dispatch_async(dispatch_get_main_queue(),^{ FTInstallClockEditor(); }); return;
-    }
+static void FTEBootstrap(void) {
+    if (!NSThread.isMainThread || !FTEProcessEligible()) return;
     static dispatch_once_t once;
     dispatch_once(&once,^{
         FTELogKeys=[NSMutableSet set]; FTEHooked=[NSMutableSet set]; FTEFailed=[NSMutableSet set];
         FTERoots=[NSHashTable weakObjectsHashTable]; FTESessions=[NSHashTable weakObjectsHashTable];
         NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
-        for (NSNotificationName name in @[NSBundleDidLoadNotification,UIApplicationDidBecomeActiveNotification])
-            [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
-                ++FTEGateGeneration; FTEInstallAvailable();
-            }];
-        [center addObserverForName:FTClockBackdropFilterDidAttachNotification object:nil queue:NSOperationQueue.mainQueue
-            usingBlock:^(NSNotification *note) {
-                for (FTClockEditorSession *session in FTESessions.allObjects) {
-                    if (session.state.glassView==note.object) {
-                        [session.state reassertNativeTimeHidden];
-                        [session didRender];
-                        break;
-                    }
+        // CRITICAL: Never pass NSOperationQueue.mainQueue here. Foundation's
+        // queue-bound observer blocks the posting thread until mainQueue finishes;
+        // a background thread holding the global bundle lock during
+        // NSBundleDidLoadNotification will AB-BA deadlock with main-thread
+        // scene-create (0x8badf00d). Always use queue:nil + async main dispatch.
+        [center addObserverForName:NSBundleDidLoadNotification object:nil queue:nil
+            usingBlock:^(__unused NSNotification *note) {
+                if (!__atomic_exchange_n(&FTEBundleQueued,true,__ATOMIC_ACQ_REL)) {
+                    dispatch_async(dispatch_get_main_queue(),^{
+                        __atomic_store_n(&FTEBundleQueued,false,__ATOMIC_RELEASE);
+                        ++FTEGateGeneration; FTEInstallAvailable();
+                    });
                 }
             }];
-        [center addObserverForName:@"FTPreferencesChanged" object:nil queue:NSOperationQueue.mainQueue
+        [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil
             usingBlock:^(__unused NSNotification *note) {
-                for (FTClockEditorSession *session in FTESessions.allObjects)
-                    [session finish:@"external preferences changed; draft discarded" blockRoot:YES];
+                dispatch_async(dispatch_get_main_queue(),^{
+                    ++FTEGateGeneration; FTEInstallAvailable();
+                });
+            }];
+        [center addObserverForName:FTClockBackdropFilterDidAttachNotification object:nil queue:nil
+            usingBlock:^(NSNotification *note) {
+                __weak id target=note.object;
+                dispatch_async(dispatch_get_main_queue(),^{
+                    id glass=target;
+                    if (!glass) return;
+                    for (FTClockEditorSession *session in FTESessions.allObjects) {
+                        if (session.state.glassView==glass) {
+                            session.state.lastSignature=nil;
+                            session.dirty=YES;
+                            [session.state reassertNativeTimeHidden];
+                            [session didRender];
+                            break;
+                        }
+                    }
+                });
+            }];
+        [center addObserverForName:@"FTPreferencesChanged" object:nil queue:nil
+            usingBlock:^(__unused NSNotification *note) {
+                dispatch_async(dispatch_get_main_queue(),^{
+                    for (FTClockEditorSession *session in FTESessions.allObjects)
+                        [session finish:@"external preferences changed; draft discarded" blockRoot:YES];
+                });
             }];
         FTEInstallAvailable();
+    });
+}
+void FTInstallClockEditor(void) {
+    if (!FTEProcessEligible()) return;
+    static dispatch_once_t scheduled;
+    dispatch_once(&scheduled,^{
+        dispatch_async(dispatch_get_main_queue(),^{ FTEBootstrap(); });
     });
 }
