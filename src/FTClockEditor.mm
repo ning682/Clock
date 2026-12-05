@@ -293,14 +293,7 @@ static void FTEBootstrap(void);
 @end
 
 static BOOL FTEProcessEligible(void) {
-    if (objc_getClass("PREditorRootViewController") || objc_getClass("PREditor")) return YES;
-    NSString *process=FTProcess();
-    if (!process.length) return NO;
-    if ([process isEqualToString:@"com.apple.springboard"] ||
-        [process isEqualToString:@"SpringBoard"]) return YES;
-    if ([process rangeOfString:@"Poster" options:NSCaseInsensitiveSearch].location!=NSNotFound) return YES;
-    if ([process rangeOfString:@"Wallpaper" options:NSCaseInsensitiveSearch].location!=NSNotFound) return YES;
-    return NO;
+    return FTIsEditorEligibleProcess();
 }
 
 static void FTELogOnce(FTClockEditorSession *session, NSString *key, NSString *message) {
@@ -378,15 +371,7 @@ static BOOL FTERectValid(CGRect r) {
 }
 
 static NSDictionary *FTEStoredGeometry(void) {
-    CFStringRef domain=CFSTR("com.ning.clock");
-    CFPreferencesAppSynchronize(domain);
-    NSArray *keys=@[@"Clock.VariableFont.SizeScale",@"Clock.VariableFont.Width",@"Clock.VariableFont.Height"];
-    CFDictionaryRef raw=CFPreferencesCopyMultiple((__bridge CFArrayRef)keys,domain,
-        kCFPreferencesCurrentUser,kCFPreferencesAnyHost);
-    NSDictionary *values=raw ? CFBridgingRelease(raw) : @{};
-    NSMutableDictionary *result=[NSMutableDictionary dictionary];
-    for (NSString *key in keys) result[key]=values[key] ?: NSNull.null;
-    return [result copy]; // NSNull records absent keys, not merged defaults.
+    return FTStoredGeometryPreferences();
 }
 static NSDictionary *FTEInitialDraft(void) {
     return @{@"Clock.VariableFont.SizeScale":@(FTNumber(@"Clock.VariableFont.SizeScale",1.25,.8,2)),
@@ -443,53 +428,113 @@ static BOOL FTEEditorABI(id editor) {
 }
 static BOOL FTEEditorScope(UIViewController *root, id *editorOut, id *lookOut,
                            UIView **containerOut, UIView **timeViewOut) {
-    if (!root.isViewLoaded || !root.view.window || !FTERootABI(root) ||
-        !FTEBool(root,"usesEditingLayout",NO) || FTEBool(root,"isDisconnected",YES)) return NO;
+    if (!root.isViewLoaded || !root.view.window) return NO;
+    if (!FTERootABI(root)) {
+        FTELogOnce(nil,@"scope-root-abi",[NSString stringWithFormat:@"scope rejected: FTERootABI failed for %@",NSStringFromClass(root.class)]);
+        return NO;
+    }
+    if (!FTEBool(root,"usesEditingLayout",NO)) {
+        FTELogOnce(nil,@"scope-editing-layout",@"scope rejected: usesEditingLayout=NO");
+        return NO;
+    }
+    if (FTEBool(root,"isDisconnected",YES)) {
+        FTELogOnce(nil,@"scope-disconnected",@"scope rejected: isDisconnected=YES");
+        return NO;
+    }
     id editor=FTEObject(root,"editor"), look=FTEObject(root,"currentLook");
     if (!editor || !look || ![editor isKindOfClass:NSClassFromString(@"PREditor")] ||
-        !FTEEditorABI(editor) || FTEObject(editor,"rootViewController")!=root) return NO;
+        !FTEEditorABI(editor) || FTEObject(editor,"rootViewController")!=root) {
+        FTELogOnce(nil,@"scope-editor",[NSString stringWithFormat:@"scope rejected: editor=%@ look=%@ abi=%d rootMatch=%d",
+            NSStringFromClass([editor class]),NSStringFromClass([look class]),
+            (int)(editor && FTEEditorABI(editor)),(int)(FTEObject(editor,"rootViewController")==root)]);
+        return NO;
+    }
     id container=FTEObject(root,"timeContainerView");
     if (![container isKindOfClass:UIView.class] || ![container isDescendantOfView:root.view] ||
-        [container window]!=root.view.window) return NO;
+        [container window]!=root.view.window) {
+        FTELogOnce(nil,@"scope-container",[NSString stringWithFormat:@"scope rejected: timeContainerView=%@ inRoot=%d",
+            NSStringFromClass([container class]),(int)([container isKindOfClass:UIView.class] && [container isDescendantOfView:root.view])]);
+        return NO;
+    }
     for (const char *name:{"titleReticleView","acceptButton","cancelButton"}) {
         id witness=FTEObject(root,name);
-        if (![witness isKindOfClass:UIView.class] || ![witness isDescendantOfView:root.view]) return NO;
+        if (![witness isKindOfClass:UIView.class] || ![witness isDescendantOfView:root.view]) {
+            FTELogOnce(nil,[NSString stringWithFormat:@"scope-witness-%s",name],
+                [NSString stringWithFormat:@"scope rejected: witness %s=%@ inRoot=%d",name,
+                    NSStringFromClass([witness class]),(int)([witness isKindOfClass:UIView.class] && [witness isDescendantOfView:root.view])]);
+            return NO;
+        }
     }
     id controller=((id (*)(id,SEL,id))objc_msgSend)(root,sel_registerName("timeViewControllerForLook:"),look);
-    if (![controller isKindOfClass:UIViewController.class] || ![(UIViewController *)controller isViewLoaded]) return NO;
+    if (![controller isKindOfClass:UIViewController.class] || ![(UIViewController *)controller isViewLoaded]) {
+        FTELogOnce(nil,@"scope-timevc",[NSString stringWithFormat:@"scope rejected: timeViewControllerForLook=%@ loaded=%d",
+            NSStringFromClass([controller class]),(int)([controller isKindOfClass:UIViewController.class] && [(UIViewController *)controller isViewLoaded])]);
+        return NO;
+    }
     UIView *timeView=[(UIViewController *)controller viewIfLoaded];
-    if (!timeView || ![timeView isDescendantOfView:root.view] || timeView.window!=root.view.window) return NO;
+    if (!timeView || ![timeView isDescendantOfView:root.view] || timeView.window!=root.view.window) {
+        FTELogOnce(nil,@"scope-timeview",[NSString stringWithFormat:@"scope rejected: timeView=%@ inRoot=%d winMatch=%d",
+            NSStringFromClass([timeView class]),(int)(timeView && [timeView isDescendantOfView:root.view]),
+            (int)(timeView && timeView.window==root.view.window)]);
+        return NO;
+    }
     if (editorOut) *editorOut=editor; if (lookOut) *lookOut=look;
     if (containerOut) *containerOut=container; if (timeViewOut) *timeViewOut=timeView;
     return YES;
 }
 static BOOL FTEHasModal(UIViewController *root, id editor) {
-    if (FTEBool(editor,"isPresentingModalViewController",YES) ||
-        FTEBool(editor,"isCoveredByHostModalPresentation",YES)) return YES;
+    if (FTEBool(editor,"isPresentingModalViewController",YES)) {
+        FTELogOnce(nil,@"modal-presenting",@"modal gate: isPresentingModalViewController=YES");
+        return YES;
+    }
+    if (FTEBool(editor,"isCoveredByHostModalPresentation",YES)) {
+        FTELogOnce(nil,@"modal-covered",@"modal gate: isCoveredByHostModalPresentation=YES");
+        return YES;
+    }
     UIViewController *controller=root;
     for (NSUInteger i=0;controller && i<24;++i,controller=controller.parentViewController)
-        if (controller.presentedViewController) return YES;
+        if (controller.presentedViewController) {
+            FTELogOnce(nil,@"modal-vc",[NSString stringWithFormat:@"modal gate: presentedViewController=%@",
+                NSStringFromClass(controller.presentedViewController.class)]);
+            return YES;
+        }
     id picker=FTEObject(editor,"fontAndColorPickerViewController");
     if ([picker isKindOfClass:UIViewController.class]) {
         UIViewController *vc=(UIViewController *)picker;
-        if (vc.presentingViewController || vc.viewIfLoaded.window) return YES;
+        if (vc.presentingViewController || vc.viewIfLoaded.window) {
+            FTELogOnce(nil,@"modal-picker",@"modal gate: fontAndColorPickerViewController active");
+            return YES;
+        }
     }
     return NO;
 }
 static UIView *FTEUniqueHost(UIView *timeView, UIView *container) {
     Class cls=NSClassFromString(@"CSProminentTimeView");
-    if (!cls) return nil;
+    if (!cls) {
+        FTELogOnce(nil,@"host-noclass",@"FTEUniqueHost: CSProminentTimeView class unavailable");
+        return nil;
+    }
     NSMutableArray<UIView *> *stack=[NSMutableArray arrayWithObject:timeView]; UIView *found=nil;
-    NSUInteger visited=0;
+    NSUInteger visited=0, inTimeView=0, inBoth=0;
     while (stack.count && visited++<384) {
         UIView *view=stack.lastObject; [stack removeLastObject];
-        if ([view isKindOfClass:cls] && [view isDescendantOfView:container]) {
-            if (found) return nil;
-            found=view;
+        if ([view isKindOfClass:cls]) {
+            ++inTimeView;
+            if ([view isDescendantOfView:container]) {
+                ++inBoth;
+                if (found) found=nil;
+                else if (inBoth==1) found=view;
+            }
         }
         [stack addObjectsFromArray:view.subviews];
     }
-    return stack.count ? nil : found;
+    if (stack.count || inBoth!=1 || !found) {
+        FTELogOnce(nil,@"host-detail",[NSString stringWithFormat:@"FTEUniqueHost failed: timeView=%@ container=%@ inTimeView=%lu inBoth=%lu visited=%lu overflow=%d",
+            NSStringFromClass(timeView.class),NSStringFromClass(container.class),
+            (unsigned long)inTimeView,(unsigned long)inBoth,(unsigned long)visited,(int)(stack.count>0)]);
+        return nil;
+    }
+    return found;
 }
 
 static Class FTELiveCC18HandleClass(void) {
@@ -648,7 +693,10 @@ static void FTEHighlight(UIView *handle, BOOL value) {
     CGRect bounds=self.state.renderedGlyphBounds;
     if (!root.viewIfLoaded.window || self.state.editorContainer!=root.view ||
         !self.state.hasRenderedGlyph || ![self.state nativeTimeNeedsHiding] || !FTERectValid(bounds)) {
-        self.overlay.hidden=YES; return;
+        self.overlay.hidden=YES;
+        FTELogOnce(self,@"didrender-pending",[NSString stringWithFormat:@"didRender waiting: hasGlyph=%d needsHide=%d boundsValid=%d",
+            (int)self.state.hasRenderedGlyph,(int)[self.state nativeTimeNeedsHiding],(int)FTERectValid(bounds)]);
+        return;
     }
     @try {
         CGRect target=CGRectInset(bounds,-8.0,-8.0);
@@ -669,7 +717,11 @@ static void FTEHighlight(UIView *handle, BOOL value) {
         self.handle.frame=frame; // No transform, zoom, or copied path.
         BOOL wasHidden=self.overlay.hidden; self.overlay.hidden=NO;
         if (self.overlay.superview==root.view) [root.view bringSubviewToFront:self.overlay];
-        if (wasHidden) ((void (*)(id,SEL))objc_msgSend)(self.handle,sel_registerName("animateIn"));
+        if (wasHidden) {
+            FTELogOnce(self,@"handle-shown",[NSString stringWithFormat:@"handle shown cls=%@ frame=%@ glyphBounds=%@",
+                NSStringFromClass(cls),NSStringFromCGRect(frame),NSStringFromCGRect(bounds)]);
+            ((void (*)(id,SEL))objc_msgSend)(self.handle,sel_registerName("animateIn"));
+        }
     } @catch (__unused NSException *exception) { [self finish:@"CC18 frame/animation failed" blockRoot:YES]; }
 }
 - (void)resizePan:(UIPanGestureRecognizer *)pan {
@@ -799,7 +851,15 @@ static void FTEUpdateRoot(UIViewController *root) {
     if (!NSThread.isMainThread || !root) return;
     FTClockEditorSession *session=objc_getAssociatedObject(root,&FTERootSessionKey);
     if (session) { [session refresh]; return; }
-    if (!FTEAcceptanceReady || objc_getAssociatedObject(root,&FTEBlockedRootKey) || !FTClockHostEnabled()) return;
+    if (!FTEAcceptanceReady) {
+        FTELogOnce(nil,@"gate-acceptance",@"FTEUpdateRoot skipped: acceptance hooks not ready");
+        return;
+    }
+    if (objc_getAssociatedObject(root,&FTEBlockedRootKey)) return;
+    if (!FTClockHostEnabled()) {
+        FTELogOnce(nil,@"gate-disabled",@"FTEUpdateRoot skipped: Clock.Enabled=NO");
+        return;
+    }
     id editor=nil,look=nil; UIView *container=nil,*timeView=nil;
     if (!FTEEditorScope(root,&editor,&look,&container,&timeView) || FTEHasModal(root,editor)) return;
     NSNumber *generation=objc_getAssociatedObject(root,&FTEGateGenerationKey);
@@ -1059,8 +1119,11 @@ static void FTEBootstrap(void) {
                 dispatch_async(dispatch_get_main_queue(),^{
                     for (FTClockEditorSession *session in FTESessions.allObjects)
                         [session finish:@"external preferences changed; draft discarded" blockRoot:YES];
+                    FTERefreshKnownRoots();
                 });
             }];
+        FTEnsurePreferenceMirrorObserver();
+        FTReloadPreferences();
         FTEInstallAvailable();
     });
 }

@@ -60,15 +60,22 @@ assert 'referenceHeight:naturalHeight-FTClockFit::verticalInsets' in state
 identity=state.split('NSString *identity=font ?',1)[1].split(' : nil;',1)[0]
 assert 'contentIdentity stringByAppendingFormat:@"|%.17g",fittedHeight' in identity
 assert 'self.glyphContentIdentity=contentIdentity' in state
-assert control['Version']=='1.0.15'
+assert control['Version']=='1.0.16'
 assert 'FTInstallClockEditor();' in (P/'src/FTClock.mm').read_text()
 assert 'FTClockEditorStateForHost' in integration and 'FTClockEditorContainsView' in integration
 assert 'FTClockWithEditorPreferences' in state and 'renderedGlyphBounds' in state
 assert (P/'src/FTClockEditor.h').is_file() and (P/'src/FTClockEditor.mm').is_file()
 assert (P/'src/FTClockEditorMath.h').is_file() and (P/'src/FTClockEditorPreferences.mm').is_file()
+assert (P/'src/FTClockPrefSync.h').is_file() and (P/'tools/test_pref_sync.cpp').is_file()
+runtime_src=(P/'src/FTRuntime.mm').read_text()
+assert 'com.ning.clock.state.flags' in runtime_src and 'com.ning.clock/MirrorUpdated' in runtime_src
+assert 'com.ning.clock.editor.commit' in runtime_src and 'com.ning.clock/EditorCommit' in runtime_src
+editor_prefs_src=(P/'src/FTClockEditorPreferences.mm').read_text()
+assert 'com.ning.clock.editor.commit' in editor_prefs_src and 'com.ning.clock/EditorCommit' in editor_prefs_src
 editor_src=(P/'src/FTClockEditor.mm').read_text()
 assert 'C18ResizeHandle' in editor_src and 'ControlCenter18.dylib' in editor_src
 assert 'FTClockCC18ResizeHandle' in editor_src and 'FTEProcessEligible' in editor_src
+assert 'FTStoredGeometryPreferences' in editor_src and 'FTEnsurePreferenceMirrorObserver' in editor_src
 assert 'folderLight' in editor_src and 'SBIconCloseBox' in editor_src
 assert 'queue:NSOperationQueue.mainQueue' not in editor_src
 assert '@@:@@Qd@?' in editor_src and '@@:@@Qdd' not in editor_src
@@ -106,6 +113,9 @@ with tempfile.TemporaryDirectory(prefix='clock-glyph-test-') as td:
  editor_exe=Path(td)/'editor-math-test'
  subprocess.run(['clang++','-std=c++17','-O2','-Wall','-Wextra','-Werror',str(P/'tools/test_editor_math.cpp'),'-o',str(editor_exe)],check=True)
  subprocess.run([str(editor_exe)],check=True)
+ sync_exe=Path(td)/'pref-sync-test'
+ subprocess.run(['clang++','-std=c++17','-O2','-Wall','-Wextra','-Werror',str(P/'tools/test_pref_sync.cpp'),'-o',str(sync_exe)],check=True)
+ subprocess.run([str(sync_exe)],check=True)
 sdk=os.environ.get('SDKROOT')
 if not sdk:
  sdk=subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-path'],text=True).strip() if sys.platform=='darwin' else '/opt/theos/sdks/iPhoneOS16.5.sdk'

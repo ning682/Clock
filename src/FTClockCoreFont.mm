@@ -40,8 +40,11 @@ static NSData *FTClockCoreFontData(void) {
                                    stringByDeletingLastPathComponent];
             NSString *path = [directory stringByAppendingPathComponent:
                               @"Clock-SFAdaptiveSoftNumeric.ttf"];
-            NSData *candidate = [NSData dataWithContentsOfFile:path];
+            NSError *error = nil;
+            NSData *candidate = [NSData dataWithContentsOfFile:path options:0 error:&error];
             if (candidate.length == 0x72aa4) data = candidate;
+            else FTLog(@"Clock previous font load failed path=%@ len=%lu err=%@",
+                       path, (unsigned long)candidate.length, error);
         }
         if (!data) FTLog(@"Clock previous font unavailable (expected 469668 bytes)");
     });
