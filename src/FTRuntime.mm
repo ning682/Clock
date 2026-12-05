@@ -1,4 +1,5 @@
 #import "FTRuntime.h"
+#import "FTClockEditorPreferences.h"
 #import <CoreFoundation/CoreFoundation.h>
 #import <objc/message.h>
 #import <dlfcn.h>
@@ -37,6 +38,8 @@ void FTReloadPreferences(void) {
 }
 
 id FTPreference(NSString *key, id fallback) {
+    id preview=FTClockEditorPreference(key);
+    if (preview) return preview;
     os_unfair_lock_lock(&gFTPreferenceLock);
     id value = gFTPreferences[key] ?: gFTDefaults[key];
     os_unfair_lock_unlock(&gFTPreferenceLock);

@@ -1,4 +1,5 @@
 #import "FTClockState.h"
+#import "FTClockEditorPreferences.h"
 #import "FTClockGlyphEffects.h"
 #include "FTClockFit.h"
 #import "FTRuntime.h"
@@ -160,7 +161,9 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
 }
  
 - (BOOL)nativeTimeNeedsHiding {
-    if (!FTClockHostEnabled() || self.applying || !self.host.window ||
+    BOOL enabled=self.editorPreview && self.editorPreferences[@"Clock.Enabled"] ?
+        [self.editorPreferences[@"Clock.Enabled"] boolValue] : FTClockHostEnabled();
+    if (!enabled || self.applying || !self.host.window ||
         !self.sourceLabel || !self.hasRenderedGlyph || !self.glassView) return NO;
     if (!FTClockBackboardSafeMode() && self.glassView.lgFilterAttached &&
         self.glassView.maskView==self.glyphMaskView && self.glyphMaskLayer.path) return YES;
@@ -227,9 +230,9 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
     self.glassView=nil; self.pullBlurView=nil; self.colorOverlayView=nil;
     self.colorGradientLayer=nil; self.colorMaskView=nil; self.colorMaskLayer=nil;
     self.glyphMaskView=nil; self.glyphMaskLayer=nil; self.renderContainer=nil;
-    self.renderCanvasSize=CGSizeZero; self.hasRenderedGlyph=NO;
+    self.renderCanvasSize=CGSizeZero; self.renderedGlyphBounds=CGRectZero; self.hasRenderedGlyph=NO;
     self.complicationLayoutShift=0.0; self.complicationRow=nil;
-    [FTClockCoreRenderContainer(self.host) setNeedsLayout];
+    if (!self.editorPreview) [FTClockCoreRenderContainer(self.host) setNeedsLayout];
     self.lastSignature=nil; self.lastFontDiagnostic=nil;
     self.effectsIdentity=nil; self.glyphContentIdentity=nil; self.canonicalGlyph=nil; self.canonicalAdvance=0; self.obstacleSampleTime=0; self.pullBlurKnown=NO; self.pullBlurActive=NO;
     [CATransaction commit];
@@ -253,6 +256,15 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
 
  
 - (void)applyReason:(NSString *)reason {
+    if (self.editorPreview) {
+        FTClockWithEditorPreferences(self.editorPreferences, ^{
+            [self applyReasonInternal:reason];
+        });
+        if (self.editorDidRender) self.editorDidRender();
+    } else [self applyReasonInternal:reason];
+}
+
+- (void)applyReasonInternal:(NSString *)reason {
     UIView *host=self.host;
     if (!host.window) return;
     CFTimeInterval start=CACurrentMediaTime();
@@ -288,17 +300,17 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
     if (!label) return;
     UIView *visible=self.visibleSourceView ?: FTClockCoreVisibleSource(label);
     BOOL enabled=FTClockHostEnabled();
-    UIView *container=FTClockCoreRenderContainer(host);
+    UIView *container=(self.editorPreview && self.editorContainer) ? self.editorContainer : FTClockCoreRenderContainer(host);
     CGRect source=FTClockRectInView(host,container);
-    const double target=enabled ? FTClockNearestTop(host,container,source) : DBL_MAX;
+    const double target=(enabled && !self.editorPreview) ? FTClockNearestTop(host,container,source) : DBL_MAX;
     const double freeCeiling=CGRectGetMaxY(FTClockRectInView(container.window,container))+FTClockFit::obstacleGap;
     const BOOL sameContainer=container==self.renderContainer;
-    const double nearest=FTClockFit::releaseCeiling(
+    const double nearest=self.editorPreview ? DBL_MAX : FTClockFit::releaseCeiling(
         enabled && sameContainer && self.obstacleSampleTime>0 ? self.obstacleCeiling : DBL_MAX,
         target,freeCeiling,start-self.obstacleSampleTime);
     self.obstacleCeiling=nearest;
-    self.obstacleSampleTime=enabled ? start : 0;
-    if (enabled && fmin(target,freeCeiling)-nearest>.20) FTClockTrackMotion();
+    self.obstacleSampleTime=(enabled && !self.editorPreview) ? start : 0;
+    if (enabled && !self.editorPreview && fmin(target,freeCeiling)-nearest>.20) FTClockTrackMotion();
     NSInteger mode=FTClockStateBool(@"Clock.Rainbow.Enabled",NO) ? 1 :
         (FTClockStateBool(@"Clock.CustomColor.Enabled",NO) ? 2 : 0);
     BOOL safeWhite=mode==0 && FTClockBackboardSafeMode();
@@ -334,8 +346,8 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
     self.lastSignature=signature;
     self.applying=YES;
     if (!enabled) {
-        self.hasRenderedGlyph=NO; self.complicationLayoutShift=0.0;
-        [container setNeedsLayout];
+        self.hasRenderedGlyph=NO; self.renderedGlyphBounds=CGRectZero; self.complicationLayoutShift=0.0;
+        if (!self.editorPreview) [container setNeedsLayout];
         if (self.previousFont) label.font=self.previousFont;
         label.alpha=self.previousLabelAlpha; label.hidden=self.previousLabelHidden;
         visible.hidden=self.previousVisibleSourceHidden; visible.alpha=self.previousVisibleSourceAlpha;
@@ -415,6 +427,7 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
             CGPathRef empty=CGPathCreateMutable();
             if (empty) { FTClockPublishMask(empty,self.publishedMaskSize); CGPathRelease(empty); }
             self.hasRenderedGlyph=NO;
+            self.renderedGlyphBounds=CGRectZero;
             self.glyphMaskLayer.path=NULL;
             self.colorMaskLayer.path=NULL;
             self.publishedMaskSize=CGSizeZero;
@@ -536,13 +549,14 @@ static double FTClockNearestTop(UIView *host, UIView *container, CGRect source) 
         [self.glyphEffects reset]; self.glyphEffects=nil;
     }
     const double bottom=CGRectGetMaxY(transformedBounds)+frame.origin.y;
-    if (!self.hasRenderedGlyph || fabs(bottom-self.renderedGlyphBottom)>.25) [container setNeedsLayout];
+    if (!self.editorPreview && (!self.hasRenderedGlyph || fabs(bottom-self.renderedGlyphBottom)>.25)) [container setNeedsLayout];
     self.renderedGlyphBottom=bottom;
+    self.renderedGlyphBounds=CGRectOffset(transformedBounds,frame.origin.x,frame.origin.y);
     self.hasRenderedGlyph=YES;
     if (self.colorOverlayView) FTClockCoreSetRainbowPath(color,transformed);
     CGPathRelease(transformed);
     [self updatePullBlur];
-    if (![reason isEqualToString:@"motion"]) FTClockTrackMotion();
+    if (!self.editorPreview && ![reason isEqualToString:@"motion"]) FTClockTrackMotion();
     BOOL hidden=self.hasRenderedGlyph &&
         ((!FTClockBackboardSafeMode() && self.glassView.lgFilterAttached) ||
          (self.colorOverlayView && self.colorMaskLayer.path));

@@ -60,7 +60,17 @@ assert 'referenceHeight:naturalHeight-FTClockFit::verticalInsets' in state
 identity=state.split('NSString *identity=font ?',1)[1].split(' : nil;',1)[0]
 assert 'contentIdentity stringByAppendingFormat:@"|%.17g",fittedHeight' in identity
 assert 'self.glyphContentIdentity=contentIdentity' in state
-assert control['Version']=='1.0.13'
+assert control['Version']=='1.0.14'
+assert 'FTInstallClockEditor();' in (P/'src/FTClock.mm').read_text()
+assert 'FTClockEditorStateForHost' in integration and 'FTClockEditorContainsView' in integration
+assert 'FTClockWithEditorPreferences' in state and 'renderedGlyphBounds' in state
+assert (P/'src/FTClockEditor.h').is_file() and (P/'src/FTClockEditor.mm').is_file()
+assert (P/'src/FTClockEditorMath.h').is_file() and (P/'src/FTClockEditorPreferences.mm').is_file()
+editor_src=(P/'src/FTClockEditor.mm').read_text()
+assert 'C18ResizeHandle' in editor_src and 'ControlCenter18.dylib' in editor_src
+assert '@@:@@Qd@?' in editor_src and '@@:@@Qdd' not in editor_src
+assert 'FTEHandleCornerRadius' in editor_src and 'FTClockBackdropFilterDidAttachNotification' in editor_src
+assert 'FTClockSaveEditorDimensions' in editor_src and 'FTClockEditorMath' in editor_src
 assert 'prepareGlyphPath:' in effects and 'commitGlyphPath:' in effects
 assert 'CAShapeLayer' not in effects and 'strokeColor' not in effects
 assert 'CGContextFillPath(ctx)' in effects
@@ -85,11 +95,14 @@ subprocess.run([sys.executable,str(P/'tools/test_glyph_motion.py')],check=True)
 if args.static_only:
  print('PASS: static source, font/Metal hashes, namespace, settings and native packaging regression; compiler NOT run',flush=True)
  sys.exit(0)
-# Exercise the production rasterizer as a temporary native C++ test program.
+# Exercise the production rasterizer and editor math as temporary native C++ test programs.
 with tempfile.TemporaryDirectory(prefix='clock-glyph-test-') as td:
  exe=Path(td)/'glyph-test'
  subprocess.run(['clang++','-std=c++17','-O2','-Wall','-Wextra','-Werror',str(P/'tools/test_glyph_raster.cpp'),'-o',str(exe)],check=True)
  subprocess.run([str(exe)],check=True)
+ editor_exe=Path(td)/'editor-math-test'
+ subprocess.run(['clang++','-std=c++17','-O2','-Wall','-Wextra','-Werror',str(P/'tools/test_editor_math.cpp'),'-o',str(editor_exe)],check=True)
+ subprocess.run([str(editor_exe)],check=True)
 sdk=os.environ.get('SDKROOT')
 if not sdk:
  sdk=subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-path'],text=True).strip() if sys.platform=='darwin' else '/opt/theos/sdks/iPhoneOS16.5.sdk'

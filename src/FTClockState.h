@@ -13,6 +13,12 @@ BOOL FTClockPublishMask(CGPathRef path, CGSize size);
 FOUNDATION_EXPORT char FTClockCoreFontKey;
 
 @interface FTClockState : NSObject
+// Editor-owned preview is isolated from the normal CoverSheet state.
+@property(nonatomic) BOOL editorPreview;
+@property(nonatomic,copy) NSDictionary<NSString *,id> *editorPreferences;
+@property(nonatomic,weak) UIView *editorContainer;
+@property(nonatomic) CGRect renderedGlyphBounds;
+@property(nonatomic,copy) void (^editorDidRender)(void);
 @property(nonatomic,weak) UIView *host;
 @property(nonatomic,weak) UILabel *sourceLabel;
 @property(nonatomic,weak) UIView *visibleSourceView;

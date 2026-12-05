@@ -1,4 +1,5 @@
 #import "FTClockIntegration.h"
+#import "FTClockEditor.h"
 #import "FTRuntime.h"
 #import <objc/message.h>
 #import <notify.h>
@@ -134,6 +135,9 @@ NSArray<UIView *> *FTClockObstacles(UIView *host) {
 }
 static FTClockState *State(UIView *host,BOOL create) {  
     if (!Host(host)) return nil;
+    FTClockState *editorState=FTClockEditorStateForHost(host);
+    if (editorState) return editorState;
+    if (FTClockEditorContainsView(host)) return nil;
     FTClockState *state=objc_getAssociatedObject(host,&StateKey);
     if (!state && create) {
         state=[FTClockState new]; state.host=host; [States addObject:state];
@@ -173,11 +177,17 @@ static void TrackObstacle(UIView *view) {
     if (FTClockHostEnabled()) FTClockTrackMotion();
 }
 static void HostWindow(UIView *host) {
+    if (FTClockEditorContainsView(host)) return;
     FTClockState *state=State(host,FTClockHostEnabled() && host.window);
     if (FTClockHostEnabled() && host.window) [state scheduleApply:@"window"];
     else { [state restore]; objc_setAssociatedObject(host,&StateKey,nil,OBJC_ASSOCIATION_ASSIGN); }
 }
 static void HostLayout(UIView *host) {
+    if (FTClockEditorContainsView(host)) {
+        FTClockState *editorState=FTClockEditorStateForHost(host);
+        if (editorState && FTClockHostEnabled()) [editorState scheduleApply:@"editor-layout"];
+        return;
+    }
     if (FTClockHostEnabled()) { FTClockState *state=State(host,YES); if (!state.glassView) [state scheduleApply:@"layout"]; FTClockTrackMotion(); }
 }
 static void HostHide(UIView *host) { if (FTClockHostEnabled() && host.window) [State(host,NO) reassertNativeTimeHidden]; }
@@ -262,6 +272,7 @@ static void CaptureFont(UILabel *label,UIFont *supplied) {
     UIView *host=HostAncestor(label); if (!host || !FTClockHostEnabled()) return;
     UIFont *font=supplied ?: AttributedFont(label) ?: label.font;
     FTClockState *state=State(host,YES);
+    if (!state) return;
     if (!state.applying && font && ![font.fontName containsString:@"SFAdaptiveSoftNumeric"]) {
         state.previousFont=font;
         objc_setAssociatedObject(label,&FTClockCoreFontKey,font,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -270,6 +281,7 @@ static void CaptureFont(UILabel *label,UIFont *supplied) {
 static void TextChanged(UILabel *label) {  
     UIView *host=HostAncestor(label); if (!host || !FTClockHostEnabled()) return;
     FTClockState *state=State(host,YES);
+    if (!state) return;
     if (!state.applying) { CaptureFont(label,nil); [state scheduleApply:@"text"]; }
     else [state scheduleApply:@"text-after-apply"];
 }
@@ -407,7 +419,10 @@ static void Reconcile(void) {
             NSMutableArray<UIView *> *stack=[NSMutableArray arrayWithObject:window];
             while (stack.count) {
                 UIView *view=stack.lastObject; [stack removeLastObject];
-                if (Host(view)) { FTClockState *state=State(view,enabled); if (enabled) [state scheduleApply:@"prefs"]; else [state restore]; }
+                if (Host(view)) {
+                    if (FTClockEditorContainsView(view)) continue;
+                    FTClockState *state=State(view,enabled); if (enabled) [state scheduleApply:@"prefs"]; else [state restore];
+                }
                 if (IsViewClass(view,@"NCNotificationListView")) {
                     if (view.window) [NotificationRoots addObject:view];
                     QueueLegacyList(view);
@@ -534,6 +549,7 @@ static double ComplicationClass(id self,SEL cmd) { return OldComplicationClass(s
 static void (*OldDisplayLayout)(id,SEL);
 static void DisplayLayout(id self,SEL cmd) {  
     UIView *display=self;
+    if (FTClockEditorContainsView(display)) { OldDisplayLayout(self,cmd); return; }
     FTClockState *state=State(Find(display,@"CSProminentTimeView"),NO);
     UIView *row=Get(display,"complicationRowView");
     double top=row ? CGRectGetMinY([row convertRect:row.bounds toView:display]) : NAN;
