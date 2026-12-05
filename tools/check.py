@@ -60,36 +60,22 @@ assert 'referenceHeight:naturalHeight-FTClockFit::verticalInsets' in state
 identity=state.split('NSString *identity=font ?',1)[1].split(' : nil;',1)[0]
 assert 'contentIdentity stringByAppendingFormat:@"|%.17g",fittedHeight' in identity
 assert 'self.glyphContentIdentity=contentIdentity' in state
-assert control['Version']=='1.0.12'
+assert control['Version']=='1.0.13'
 assert 'prepareGlyphPath:' in effects and 'commitGlyphPath:' in effects
-assert '_usingExactRaster=exact' in effects
-assert 'FTGlyphRasterTransformPreservesRim(transform)' in effects
-assert 'fabs(sx-sy)<=tolerance' in effects
-assert 'FTGlyphRasterStrokeScale(transform)' in effects
-assert 'rim.lineWidth=3.0*edgeScale' in effects and 'soft.lineWidth=8.0*edgeScale' in effects
-assert 'glow.lineWidth=2.0*edgeScale' in effects and 'shadow.shadowRadius=4.0*edgeScale' in effects
-assert '[_activeIdentity isEqualToString:_requestedIdentity]' in effects
-assert 'CGPathEqualToPath(_activePath,path)' in effects
-assert 'if (!_usingExactRaster || !_activeImages || !_activePath) return;' in effects
+assert 'CAShapeLayer' not in effects and 'strokeColor' not in effects
+assert 'CGContextFillPath(ctx)' in effects
+assert 'FTClockRasterizeGlyph(live,_scale,_dark,120000)' in effects
+assert 'CGPathEqualToPath(live,_activePath)' in effects
 assert 'identity:self.glyphContentIdentity' in state
-assert '[self.glyphEffects prepareGlyphPath:path' in state
 assert '[self.glyphEffects commitGlyphPath:path transform:placement containerBounds:frame referenceHeight:referenceHeight]' in state
-assert 'const BOOL exact=!_compact && FTGlyphRasterTransformPreservesRim(transform)' in effects
-assert '_compact=FTGlyphCompactEdges(_displayedGlyphBounds,transform,referenceHeight)' in effects
-assert 'height<=100.0' in effects and 'height<referenceHeight*0.75' in effects
-refresh=effects.split('- (void)refreshWithTrait:',1)[1].split('- (void)enqueueIfNeeded {',1)[0]
-assert 'redundantCompactEdge=_compact' in refresh
-assert 'shadow.shadowOpacity=compact ? 0.0 : 0.22' in effects
-assert 'layoutFallbackForPath:path transform:transform bounds:containerBounds' in effects
-assert 'shadow.shadowPath=live' in effects
-assert 'CGRectApplyAffineTransform(fitted,_placement)' not in effects
+assert 'revision!=strong->_revision' in effects and 'generation!=strong->_generation' in effects
 assert 'effectsIdentity' in state and 'nearest' not in identity
 font_call=state.split('UIFont *font=FTClockCoreRenderFont(',1)[1].split(');',1)[0]
 assert 'nearest,&fittedHeight' in font_call and 'DBL_MAX' not in font_call
 assert 'setGlyphPath:' not in effects
 assert 'FTClockCoreGlyphPlacement' in (P/'src/FTClockCore.h').read_text()
 assert 'FTClockFit::place' in (P/'tools/test_glyph_raster.cpp').read_text()
-assert 'revision==strong->_revision' in effects
+assert 'strong->_readyRevision=revision' in effects
 worker=effects.split('dispatch_async(dispatch_get_main_queue()',1)[1].split('- (void)reset',1)[0]
 assert 'strong->_readyImages=result' in worker and 'layer.contents' not in worker
 assert 'maskPlacement.tx-=frame.origin.x' in state and 'maskPlacement.ty-=frame.origin.y' in state

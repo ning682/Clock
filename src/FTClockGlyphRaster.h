@@ -130,11 +130,11 @@ inline uint8_t byte(double a) {
     return uint8_t(std::clamp(a, 0.0, 1.0)*255.0 + 0.5);
 }
 
-inline void renderRim(const uint8_t *mask, int w, int h, bool dark, uint8_t *shade, uint8_t *glow) {
+inline void renderRim(const uint8_t *mask, int w, int h, bool dark, uint8_t *shade, uint8_t *glow, double opticalScale=1.0) {
     const auto field = signedDistance(mask,w,h);
     for (int y = 1; y+1 < h; ++y) for (int x = 1; x+1 < w; ++x) {
         const int i = y*w+x;
-        const double d = field[i];
+        const double d = field[i]/opticalScale;
         if (!std::isfinite(d) || d < -112 || d > rimFarWidth + 0.75) continue;
         const double left = field[i-1], right = field[i+1];
         const double top = field[i-w], bottom = field[i+w];
@@ -144,7 +144,7 @@ inline void renderRim(const uint8_t *mask, int w, int h, bool dark, uint8_t *sha
         // axis. Choose a real adjacent outward direction instead of dropping it.
         if (length < 1e-6) {
             const double largest = std::max({left,right,top,bottom});
-            if (!(largest > d)) continue;
+            if (!(largest > field[i])) continue;
             dx = largest == top || largest == bottom ? 0 : (largest == right ? 1 : -1);
             dy = dx != 0 ? 0 : (largest == bottom ? 1 : -1);
             length = 1;
